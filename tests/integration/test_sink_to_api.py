@@ -16,7 +16,7 @@ from ingestion_src.sinks.postgres import TOPIC_PLAYS, TOPIC_SCOREBOARD, Postgres
 
 from tests.integration.conftest import DSN, requires_db
 
-pytestmark = [requires_db, pytest.mark.asyncio]
+pytestmark = requires_db
 
 ET = ZoneInfo("America/New_York")
 # Tip-off tonight, 7:30 PM Eastern - "today" is the America/New_York date.

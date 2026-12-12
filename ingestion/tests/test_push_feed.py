@@ -793,7 +793,7 @@ def copy_at(game: str, n: int) -> dict:
     return next(json.loads(json.dumps(d._doc)) for i, d in copies(game) if i == n)
 
 
-@pytest.mark.parametrize(("game", "count"), zip(GAMES, (3, 4, 3), strict=True))
+@pytest.mark.parametrize(("game", "count"), list(zip(GAMES, (3, 4, 3), strict=True)))
 async def test_every_play_espn_takes_back_is_taken_back_at_once_and_once(game, count):
     expected = gone(game)
     assert len(expected) == count

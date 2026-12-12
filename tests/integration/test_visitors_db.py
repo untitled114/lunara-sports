@@ -7,14 +7,13 @@ import importlib.util
 from datetime import timedelta
 from pathlib import Path
 
-import pytest
 from api_src.db.models import PageView, Visitor
 from api_src.services.visit_service import daily_summary, record_visit
 from sqlalchemy import select
 
 from tests.integration.conftest import requires_db
 
-pytestmark = [requires_db, pytest.mark.asyncio]
+pytestmark = requires_db
 
 # The day of visits the API's unit tests use (api/tests is not an importable package here).
 _spec = importlib.util.spec_from_file_location(

@@ -130,7 +130,7 @@ and 28-25-27-32 (Cleveland), the largest leads (33 and 9) and 3 lead changes.
 | API | `api/` | FastAPI: REST for games, plays, box scores, standings, teams, players and stats; WebSocket feeds for the scoreboard and each game. It also has JWT sign-in, game predictions, reactions and comments, which the website does not use. ESPN reads go through a Redis cache with a lifetime per endpoint |
 | Players table | `api/src/services/stats_service.py` | `GET /stats/players`: every player with stats this season, sortable by any column, 25 per page, searchable by name, team or team and number ("knicks 11"), with team, position and conference filters and the NBA's games rule |
 | Leaders | `api/src/routers/stats.py` | `GET /stats/leaders/{category}`: the leaders in nine categories under the NBA's qualifying rules, and every team's per-game numbers |
-| Website | `frontend/` | React 18, Vite and Tailwind v4: the scoreboard, game pages with live play by play and box scores, standings, teams, stats and the Players table. Misses, fouls, turnovers, blocks, steals and rebounds are labeled, and each play shows the player's running total of that stat at that moment. Every row is one link |
+| Website | `frontend/` | React 19, Vite and Tailwind v4: the scoreboard, game pages with live play by play and box scores, standings, teams, stats and the Players table. Misses, fouls, turnovers, blocks, steals and rebounds are labeled, and each play shows the player's running total of that stat at that moment. Every row is one link |
 | Design check | `frontend/scripts/check-design.mjs` | Keeps the design rules in code: colors only from the tokens, no off-system effects, type weights and copy, run in CI |
 | Tests | `api/tests/`, `ingestion/tests/`, `frontend/src/**/*.test.*` | Unit tests per service, with a 99.1% line and branch coverage gate on the API and ingestion; recorded real responses wherever a test needs real data; the website's tests run against recorded API responses |
 | CI | `scripts/check.sh`, `.github/workflows/ci.yml`, `.pre-commit-config.yaml` | Three CI jobs: lint (ruff, shellcheck), the API and ingestion suites with their coverage gate plus the real-PostgreSQL tests, and the website (tests, design check, production build). `.pre-commit-config.yaml` runs the same checks on each commit |
@@ -188,8 +188,9 @@ field or in the test that reads it.
 
 - **Every change passes the checks first.** Each commit runs the hooks in
   `.pre-commit-config.yaml`: ruff, shellcheck, both services' test suites with their 99.1%
-  coverage gate, and the website's tests, design check and build. CI runs the same checks on every
-  push and pull request, and Dependabot checks the pinned actions and dependencies monthly.
+  coverage gate, and the website's tests, design check and build. A warning fails them too, so a
+  deprecation is fixed while it is still a warning. CI runs the same checks on every push and pull
+  request, and Dependabot checks the pinned actions and dependencies monthly.
 - **Backups are checked before they are kept.** The database is dumped every night with
   `pg_dump`. A dump is kept only once `pg_restore` has read it back, dumps are kept for two weeks
   and copied off the server, and older ones are removed only after a night in which every step

@@ -276,7 +276,7 @@ class TestRun:
                 wait_for=_split_wait_for(pbp_cycles=2, scoreboard_cycles=2),
             )
             stack.enter_context(
-                patch("src.__main__._bounded", MagicMock(side_effect=TypeError("boom")))
+                patch("src.__main__._poll_bounded", MagicMock(side_effect=TypeError("boom")))
             )
             with pytest.raises(asyncio.CancelledError):
                 await run()

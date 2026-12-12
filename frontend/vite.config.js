@@ -1,13 +1,13 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
-import path from 'path'
+import path from 'node:path'
 import { apiPrefetch } from './scripts/apiPrefetch.js'
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), apiPrefetch(loadEnv(mode, __dirname, 'VITE_'))],
+  plugins: [react(), apiPrefetch(loadEnv(mode, import.meta.dirname, 'VITE_'))],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, 'src')
+      '@': path.resolve(import.meta.dirname, 'src')
     }
   },
   build: {

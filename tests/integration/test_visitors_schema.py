@@ -9,7 +9,7 @@ import pytest
 
 from tests.integration.conftest import requires_db
 
-pytestmark = [requires_db, pytest.mark.asyncio]
+pytestmark = requires_db
 
 COLUMNS = {
     ("visitors", "id", "uuid"),

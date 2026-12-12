@@ -19,7 +19,7 @@ from src.services.auth_service import (
 @pytest.fixture(autouse=True)
 def mock_settings():
     mock = MagicMock()
-    mock.jwt_secret = "test-secret-key-12345"
+    mock.jwt_secret = "auth-tests-signing-key-of-at-least-32-bytes"
     mock.jwt_algorithm = "HS256"
     mock.jwt_expiry_days = 7
     with patch("src.services.auth_service._settings", mock):
@@ -64,7 +64,7 @@ class TestDecodeToken:
     def test_wrong_secret(self):
         token = create_access_token("test-user")
         with patch("src.services.auth_service._settings") as mock:
-            mock.jwt_secret = "wrong-secret"
+            mock.jwt_secret = "a-different-key-the-token-was-not-signed-with"
             mock.jwt_algorithm = "HS256"
             result = decode_token(token)
             assert result is None

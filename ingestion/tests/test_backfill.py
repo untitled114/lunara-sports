@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import runpy
+import sys
 from datetime import date
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -114,7 +115,7 @@ class TestBackfillMain:
         http.aclose.assert_awaited_once()
 
 
-def test_module_guard_invokes_asyncio_run_with_main():
+def test_module_guard_invokes_asyncio_run_with_main(monkeypatch):
     """`if __name__ == "__main__": asyncio.run(main())`.
 
     asyncio.run is mocked so the coroutine it receives is never actually
@@ -122,6 +123,8 @@ def test_module_guard_invokes_asyncio_run_with_main():
     calling it directly. This test only characterizes the module-level
     entry-point wiring itself.
     """
+    # runpy warns when the module is already imported, so run it as a fresh copy.
+    monkeypatch.delitem(sys.modules, "src.backfill", raising=False)
     with patch("asyncio.run") as mock_run:
         runpy.run_module("src.backfill", run_name="__main__")
     mock_run.assert_called_once()

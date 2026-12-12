@@ -1,5 +1,6 @@
 """Tests for the async circuit breaker."""
 
+import inspect
 import time
 from unittest.mock import patch
 
@@ -48,6 +49,19 @@ class TestCircuitBreakerStateTransitions:
 
         with pytest.raises(CircuitOpenError):
             await cb.call(_succeed())
+
+    @pytest.mark.asyncio
+    async def test_an_open_circuit_closes_the_coroutine_it_turns_away(self, cb):
+        # The collectors hand over a fetch that is already created; one the circuit refuses
+        # must be closed, not left behind unawaited.
+        for _ in range(3):
+            with pytest.raises(RuntimeError):
+                await cb.call(_fail())
+
+        turned_away = _succeed()
+        with pytest.raises(CircuitOpenError):
+            await cb.call(turned_away)
+        assert inspect.getcoroutinestate(turned_away) == inspect.CORO_CLOSED
 
     @pytest.mark.asyncio
     async def test_transitions_to_half_open_after_timeout(self, cb):

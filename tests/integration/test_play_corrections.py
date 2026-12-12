@@ -23,7 +23,7 @@ from ingestion_src.sinks.postgres import TOPIC_PLAYS, TOPIC_SCOREBOARD, Postgres
 
 from tests.integration.conftest import DSN, requires_db
 
-pytestmark = [requires_db, pytest.mark.asyncio]
+pytestmark = requires_db
 
 FIX = Path(__file__).parent / "fixtures"
 GAME, OTHER = "401910065", "401910064"

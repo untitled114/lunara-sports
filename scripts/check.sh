@@ -75,7 +75,27 @@ run_ingestion() { venv ingestion ingestion && (cd ingestion && ../.ci/ingestion/
 run_integration() { shared_venv && .ci/shared/bin/pytest tests/integration -q; }
 
 # The website: install, unit tests, the design check, then a production build.
-run_frontend() { (cd frontend && npm ci --no-audit --no-fund && npx vitest run && npm run -s design:check && npx vite build); }
+# strict CMD...: run CMD and fail if it fails or prints a warning: Vite's "(!)" lines, the
+# bundler's "[CODE]" lines and npm's "npm warn" lines. With Node's own deprecations thrown, the
+# website's checks fix a deprecation while it is still a warning.
+strict() {
+    local log status
+    log="$(mktemp)"
+    { status=0; "$@" 2>&1 || status=$?; echo "$status" >"$log.status"; } | tee "$log"
+    status="$(cat "$log.status")"
+    if [ "$status" -eq 0 ] && sed 's/\x1b\[[0-9;]*m//g' "$log" |
+        grep -qE '^(\(!\) |\[[A-Z_]+\] |npm warn )'; then
+        echo "check: the warnings above count as failures" >&2
+        status=1
+    fi
+    rm -f "$log" "$log.status"
+    return "$status"
+}
+run_frontend() {
+    (cd frontend && export NODE_OPTIONS=--throw-deprecation &&
+        strict npm ci --no-audit --no-fund && strict npx vitest run &&
+        npm run -s design:check && strict npx vite build)
+}
 
 case "$STAGE" in
     all)

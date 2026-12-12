@@ -77,7 +77,10 @@ describe('GamesPage', () => {
     at(bad)
     expect(await screen.findByText('No games today.')).toBeInTheDocument()
     expect(screen.getByText('Fri, Sep 25')).toBeInTheDocument()
-    expect(api.fetchNextGameDate).toHaveBeenCalledWith('2026-09-25')
+    // The link asks for the next game day in an effect after it renders; React 19 runs it
+    // a moment after the text appears, so wait for the call. No lookup uses the bad date.
+    await waitFor(() => expect(api.fetchNextGameDate).toHaveBeenCalledWith('2026-09-25'))
+    expect(api.fetchNextGameDate.mock.calls.every(([after]) => after === '2026-09-25')).toBe(true)
   })
   it('standings error shows retry that refetches', async () => {
     api.fetchStandings.mockRejectedValueOnce(new Error('down')).mockResolvedValue(REAL_STANDINGS)

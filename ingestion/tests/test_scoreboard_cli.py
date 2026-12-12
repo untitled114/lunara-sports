@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import runpy
+import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -118,10 +119,12 @@ class TestMain:
         http.aclose.assert_awaited_once()
 
 
-def test_module_guard_invokes_asyncio_run_with_main():
+def test_module_guard_invokes_asyncio_run_with_main(monkeypatch):
     """`if __name__ == "__main__": asyncio.run(main())`. asyncio.run is
     mocked so the coroutine is never driven - main() itself is covered
     above; this only characterizes the entry-point wiring."""
+    # runpy warns when the module is already imported, so run it as a fresh copy.
+    monkeypatch.delitem(sys.modules, "src.collectors.scoreboard", raising=False)
     with patch("asyncio.run") as mock_run:
         runpy.run_module("src.collectors.scoreboard", run_name="__main__")
     mock_run.assert_called_once()

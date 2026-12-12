@@ -120,6 +120,12 @@ async def _quietly(action, event: str, **ctx) -> None:
         logger.warning(event, error=repr(e), **ctx)
 
 
+async def _poll_bounded(collector):
+    """One game's poll within PBP_POLL_TIMEOUT. The poll is created inside its own task, so a
+    cycle cancelled before the task starts (shutdown) leaves no poll behind unawaited."""
+    return await _bounded(collector.poll(), PBP_POLL_TIMEOUT)
+
+
 async def _close_quietly(closer, what: str, **ctx) -> None:
     """Await a collector's close(); log (don't raise) so the rest still close."""
     await _quietly(closer, "ingestion.close_failed", what=what, **ctx)
@@ -288,7 +294,7 @@ async def _run_loops(settings: Settings, sink: PostgresSink, http: EspnHttp) -> 
 
                 if active:
                     results = await asyncio.gather(
-                        *(_bounded(c.poll(), PBP_POLL_TIMEOUT) for c in active.values()),
+                        *(_poll_bounded(c) for c in active.values()),
                         return_exceptions=True,
                     )
                     for gid, result in zip(active, results, strict=True):

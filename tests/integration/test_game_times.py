@@ -14,7 +14,6 @@ from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import pytest
 import pytest_asyncio
 from api_src.db.models import Game
 from api_src.services import game_service, scoreboard_poller
@@ -23,7 +22,7 @@ from sqlalchemy import select
 
 from tests.integration.conftest import DSN, requires_db
 
-pytestmark = [requires_db, pytest.mark.asyncio]
+pytestmark = requires_db
 
 FIX = Path(__file__).parents[2] / "api/tests/fixtures"
 SUNDAY = json.loads((FIX / "espn_scoreboard_20261129_20261127.json").read_text())
@@ -35,7 +34,7 @@ ESPN_MIA_CLE = next(e for e in SUNDAY["events"] if e["id"] == STORED["id"])
 
 
 def _utc(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 ESPN_TIME = _utc(ESPN_MIA_CLE["competitions"][0]["date"])

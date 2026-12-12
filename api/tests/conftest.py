@@ -17,6 +17,15 @@ from sqlalchemy.ext.compiler import compiles
 from src.db.models import Base, Game, Leaderboard, Play, Team, User
 from src.db.session import get_session
 from src.main import app
+from src.services import auth_service
+
+
+@pytest.fixture(autouse=True)
+def _full_length_jwt_key(monkeypatch):
+    """Sign test tokens with a key of full length. The code's default is a placeholder that
+    production replaces, and PyJWT warns about an HS256 key under 32 bytes."""
+    monkeypatch.setenv("JWT_SECRET", "lunara-api-tests-signing-key-of-full-length")
+    monkeypatch.setattr(auth_service, "_settings", None)
 
 
 @pytest.fixture(autouse=True)

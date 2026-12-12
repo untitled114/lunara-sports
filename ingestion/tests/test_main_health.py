@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import runpy
 import socket
+import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -185,9 +186,11 @@ async def test_main_logs_a_failed_health_server_and_still_returns(capsys):
     assert "ingestion.health_server_failed" in capsys.readouterr().out
 
 
-def test_module_guard_runs_main():
+def test_module_guard_runs_main(monkeypatch):
     """`if __name__ == "__main__": asyncio.run(main())`. asyncio.run is
     mocked so main() is never driven here (it is covered above)."""
+    # runpy warns when the module is already imported, so run it as a fresh copy.
+    monkeypatch.delitem(sys.modules, "src.__main__", raising=False)
     with patch("asyncio.run") as mock_run:
         runpy.run_module("src.__main__", run_name="__main__")
     mock_run.assert_called_once()

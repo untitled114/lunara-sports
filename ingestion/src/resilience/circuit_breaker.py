@@ -60,7 +60,7 @@ class CircuitBreaker:
         """Execute an awaitable through the circuit breaker.
 
         Args:
-            coro: An awaitable (coroutine) to execute.
+            coro: The coroutine to run. While the circuit is OPEN it is closed without running.
 
         Returns:
             The result of the awaitable.
@@ -71,6 +71,8 @@ class CircuitBreaker:
         current = self.state
 
         if current == CircuitState.OPEN:
+            # The caller created the coroutine before asking; close it, since it will never run.
+            coro.close()
             raise CircuitOpenError(
                 f"Circuit is OPEN (opened {time.monotonic() - self._opened_at:.0f}s ago)"
             )

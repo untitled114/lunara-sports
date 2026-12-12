@@ -25,7 +25,7 @@ api  (FastAPI)
          standings 30 min, rosters 24 h)
                          |
                          v
-frontend  (React 18, Vite, Tailwind v4)
+frontend  (React 19, Vite, Tailwind v4)
   REST on page load; WebSocket for the scoreboard ticker and the open game's plays
 ```
 
