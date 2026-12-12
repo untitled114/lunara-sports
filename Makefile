@@ -31,7 +31,7 @@ logs: ## Tail all service logs
 db-migrate: ## Apply storage/postgres/migrations in order (needs psql)
 	@for f in storage/postgres/migrations/*.sql; do \
 		echo "Running $$f..."; \
-		psql -v ON_ERROR_STOP=1 "$(PG_URL)" -q -f "$$f" || exit 1; \
+		psql -v ON_ERROR_STOP=1 --single-transaction "$(PG_URL)" -q -f "$$f" || exit 1; \
 	done
 	@echo "Migrations complete."
 

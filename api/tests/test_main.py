@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 from contextlib import ExitStack, contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -12,6 +13,7 @@ from starlette.testclient import TestClient
 from src.config import Settings
 from src.db.session import get_session
 from src.main import app, lifespan
+from src.services.play_service import get_plays
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -359,6 +361,17 @@ class TestGameWebSocket:
                     ws.send_text("ping")
                     pong = ws.receive_text()
                     assert json.loads(pong)["type"] == "pong"
+
+    def test_game_ws_history_is_as_long_as_the_rest_list(self):
+        """LAL @ MEM, 2026-11-29, has 501 plays; a history cut short could not say which of the
+        older ones are gone. (The REST list's own limit is the measure.)"""
+        rest = inspect.signature(get_plays).parameters["limit"].default
+        history = AsyncMock(return_value=[])
+        with _app_test_mocks(extra_patches={"src.main.get_recent_plays": history}):
+            with TestClient(app) as tc:
+                with tc.websocket_connect("/ws/401910051") as ws:
+                    ws.receive_text()
+        history.assert_awaited_once_with("401910051", limit=rest)
 
     def test_game_ws_empty_history(self):
         """Game WS sends empty history when no plays exist."""

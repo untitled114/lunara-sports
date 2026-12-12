@@ -36,6 +36,47 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
+
+  /* Images in tables keep their own size. Safari counts an image with a percentage
+     max-width (Tailwind's base sets 100% on every image) as 0px wide when a table works out
+     how narrow a column can be, so in a table wider than a phone the logo's width was missing
+     from its column and the text beside it ran into the next column. Every table image has a
+     fixed size (or fills a fixed-size box). */
+  table img {
+    max-width: none;
+  }
+}
+
+/* The labels of the feed's one-line plays: outlined in their color on a soft tint of it
+   (feedLabels.test.js keeps the words readable). Blue is a ball won: rebound, block, steal. */
+.feed-label {
+  width: 70px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--label-ink, var(--label));
+  border: 1.5px solid var(--label);
+  background: color-mix(in srgb, var(--label) var(--label-tint, 22%), transparent);
+}
+.feed-label-miss { --label: var(--text-2); --label-ink: var(--text-1); }
+.feed-label-foul { --label: var(--warn); }
+.feed-label-turnover { --label: var(--loss); --label-tint: 12%; }
+.feed-label-rebound, .feed-label-block, .feed-label-steal { --label: var(--info); }
+
+/* The live feed's newest play: an orange outline that fades after it arrives. The list keeps the
+   reader's place itself (useNewPlays), so the browser must not also move it. */
+.feed-list { overflow-anchor: none; }
+.feed-new {
+  border-radius: var(--radius-sm);
+  animation: feed-new 4s ease-out;
+}
+@keyframes feed-new {
+  0%, 70% { box-shadow: inset 0 0 0 2px var(--accent); }
+  100% { box-shadow: inset 0 0 0 2px transparent; }
+}
+/* Without motion, an orange bar on its left stays for the 4 seconds it is the newest. */
+html.reduce-motion .feed-new { animation: none; box-shadow: inset 4px 0 0 var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .feed-new { animation: none; box-shadow: inset 4px 0 0 var(--accent); }
 }
 
 /* Font size setting (ThemeContext adds font-sm/md/lg to <html>) */

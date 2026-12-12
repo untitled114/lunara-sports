@@ -1,0 +1,16 @@
+{
+ "_source": "The BOS @ DAL entry of GET /games/?game_date=2026-11-30, captured 2026-11-30 20:21 ET from the production API while it was live. Real, unedited.",
+ "data": {
+  "id": "401910065",
+  "home_team": "DAL",
+  "away_team": "BOS",
+  "home_score": 10,
+  "away_score": 14,
+  "status": "live",
+  "quarter": 1,
+  "clock": "6:28",
+  "start_time": "2026-12-01T01:00:00Z",
+  "venue": "American Airlines Center",
+  "updated_at": "2026-12-01T01:21:04.215196Z"
+ }
+}

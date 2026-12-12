@@ -12,10 +12,13 @@ import { useGameFeed } from '@/hooks/useGameFeed'
 import { BoxScore, FullBoxScore } from './BoxScore'
 import { LiveFeed } from './LiveFeed'
 // Real captures (e2e/fixtures/README.md): the scheduled MIA @ TOR opener and the final
-// OKC @ DEN game. The site asked for box scores of unstarted games 256 times in 14 days
-// before this fix; the API answers 404 until tip.
+// OKC @ DEN game. The API answers 404 for a box score until tip, so the site does not ask for
+// one before then.
 import SCHEDULED from '../../../e2e/fixtures/api/games_401902644.json'
 import FINAL from '../../../e2e/fixtures/api/games_401811037.json'
+// The same real game before tip-off and in the first quarter: WSH @ CHA, 2026-11-30.
+import PRE from '@/test/fixtures/game-401910061-pre.json'
+import Q1 from '@/test/fixtures/game-401910061-q1.json'
 
 const props = (g) => ({ gameId: g.id, homeTeam: g.home_team, awayTeam: g.away_team, status: g.status })
 const wrap = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>)
@@ -40,11 +43,11 @@ describe('no box score request before tip-off', () => {
   })
 
   it('useGameFeed: the box score is fetched when a scheduled game tips off', async () => {
-    const { rerender } = renderHook(({ status }) => useGameFeed(SCHEDULED.id, status), { initialProps: { status: 'scheduled' } })
+    const { rerender } = renderHook(({ status }) => useGameFeed(PRE.data.id, status), { initialProps: { status: PRE.data.status } })
     await settle()
     expect(fetchBoxScore).not.toHaveBeenCalled()
-    rerender({ status: 'live' })
-    await waitFor(() => expect(fetchBoxScore).toHaveBeenCalledWith(SCHEDULED.id))
+    rerender({ status: Q1.data.status })
+    await waitFor(() => expect(fetchBoxScore).toHaveBeenCalledWith(Q1.data.id))
   })
 
   it('FullBoxScore on its own: none for a scheduled game, one for a final game', async () => {

@@ -1,54 +1,15 @@
-import { useRef, useEffect, useState, useCallback, useMemo } from "react";
+import { useRef, useEffect, useState, useMemo } from "react";
 import { useGameFeed } from "@/hooks/useGameFeed";
-import { addReaction, fetchBoxScore, fetchPlays } from "@/services/api";
+import { agoText, newPlays, useNewPlays, useSecondsSince } from "@/hooks/useNewPlays";
+import { fetchBoxScore, fetchPlays } from "@/services/api";
 import { useTheme } from "@/context/ThemeContext";
-import { getLogoUrl, getHeadshotUrl, playerIdFromHeadshot } from "@/utils/teamColors";
+import { feedWash, getLogoUrl, getHeadshotUrl, playerIdFromHeadshot } from "@/utils/teamColors";
 import { hasStarted, periodLabel } from "@/lib/gameMath";
+import { KeepPlace } from "./KeepPlace";
 import { PlayerLink } from "@/components/sport/PlayerLink";
-import { oldestFirst } from "@/lib/playOrder";
+import { KIND_WORD, playKind, rebound } from "@/lib/playKind";
+import { countText, runningStats } from "@/lib/playStats";
 import { Card, Badge, PageState } from "@/components/ui";
-
-/* --- Running Stats Snapshots --- */
-
-function buildStatsSnapshots(plays) {
-  const snapshots = new Map();
-  const live = {};
-  const ensure = (n) => {
-    if (!live[n]) live[n] = { pts: 0, threes: 0, ast: 0, reb: 0, fgm: 0, fga: 0 };
-  };
-
-  // Must process chronologically (oldest first) for running totals
-  const chronological = [...plays].sort(oldestFirst);
-
-  for (const play of chronological) {
-    const d = (play.description || "").toLowerCase();
-    const name = play.player_name;
-
-    if (name) {
-      ensure(name);
-      if (d.includes("makes")) {
-        if (d.includes("free throw")) {
-          live[name].pts += 1;
-        } else if (d.includes("three point") || d.includes("3-point") || d.includes("3pt")) {
-          live[name].pts += 3; live[name].threes += 1; live[name].fgm += 1; live[name].fga += 1;
-        } else {
-          live[name].pts += 2; live[name].fgm += 1; live[name].fga += 1;
-        }
-      }
-      if (d.includes("misses") && !d.includes("free throw")) { live[name].fga += 1; }
-      if (d.includes("rebound")) { live[name].reb += 1; }
-    }
-
-    const am = d.match(/\(([^)]+)\s+assists?\)/i);
-    if (am) { const a = am[1].trim(); ensure(a); live[a].ast += 1; }
-
-    const snap = {};
-    for (const k in live) snap[k] = { ...live[k] };
-    snapshots.set(play.id, snap);
-  }
-
-  return snapshots;
-}
 
 /* --- Headshot Lookup --- */
 
@@ -81,13 +42,15 @@ function buildNameMap(boxData, valueOf) {
 const buildHeadshotMap = (boxData) => buildNameMap(boxData, (p) => (p.headshot_url ? getHeadshotUrl(p.headshot_url) : null));
 export const buildIdMap = (boxData) => buildNameMap(boxData, (p) => p.id || playerIdFromHeadshot(p.headshot_url));
 
-// A player's name in the feed: a dotted-underline link to the player when the box
-// score knows them, plain text otherwise.
-function FeedName({ name, ids, children }) {
+// A player's name in the feed: a link to the player when the box score knows them, plain text
+// otherwise. Inside a sentence it keeps a dotted underline, so it is not told apart by color alone;
+// on a line of its own it needs none.
+function FeedName({ name, ids, inText = false, children }) {
   const id = findByName(name, ids);
   if (!id) return <span>{children}</span>;
+  const underline = inText ? "underline decoration-dotted underline-offset-2 " : "";
   return (
-    <PlayerLink id={id} className="underline decoration-dotted underline-offset-2 hover:text-accent transition-colors">
+    <PlayerLink id={id} className={`${underline}hover:text-accent transition-colors`}>
       {children}
     </PlayerLink>
   );
@@ -195,14 +158,14 @@ function buildTitle(description = "", ctx = "") {
   if (d.includes("offensive rebound")) return { t: "Offensive rebound", c: "rebound" };
   if (d.includes("defensive rebound")) return { t: "Defensive rebound", c: "rebound" };
   if (d.includes("rebound")) return { t: "Rebound", c: "rebound" };
-  if (d.includes("block")) return { t: "Block", c: "block" };
-  if (d.includes("steal")) return { t: "Steal", c: "steal" };
-  if (d.includes("turnover")) {
+  if (d.includes("turnover") || d.includes("traveling")) {
     if (d.includes("lost ball")) return { t: "Lost ball turnover", c: "turnover" };
     if (d.includes("traveling")) return { t: "Traveling", c: "turnover" };
     if (d.includes("bad pass")) return { t: "Bad pass", c: "turnover" };
     return { t: "Turnover", c: "turnover" };
   }
+  if (d.includes("block")) return { t: "Block", c: "block" };
+  if (d.includes("steal")) return { t: "Steal", c: "steal" };
   if (d.includes("foul")) {
     if (d.includes("shooting")) return { t: "Shooting foul", c: "foul" };
     if (d.includes("offensive")) return { t: "Offensive foul", c: "foul" };
@@ -213,156 +176,154 @@ function buildTitle(description = "", ctx = "") {
   return { t: description?.split(" ").slice(1).join(" ") || "Play", c: "other" };
 }
 
-/* --- Play Card --- */
+/* --- Play rows --- */
 
-function PlayCard({ play, prevPlay, homeTeam, awayTeam, statsSnap, headshotMap, idMap }) {
-  const ctx = getLeadCtx(play, prevPlay, homeTeam);
-  const { t: title, c: cat } = buildTitle(play.description, ctx);
+// A basket, on its team's color: its player, its title, who passed, then the score and clock.
+function BasketRow({ play, prevPlay, homeTeam, statsSnap, headshotMap, idMap }) {
+  const title = buildTitle(play.description, getLeadCtx(play, prevPlay, homeTeam)).t;
   const assist = parseAssist(play.description);
   const tl = play.team ? getLogoUrl(play.team) : null;
-  const hLogo = homeTeam ? getLogoUrl(homeTeam) : null;
-  const aLogo = awayTeam ? getLogoUrl(awayTeam) : null;
-  const scoring = cat === "score" || cat === "three";
-  const miss = cat === "miss";
-  const muted = cat === "sub" || cat === "other" || cat === "rebound";
-
-  const hs = play.home_score ?? 0;
-  const as_ = play.away_score ?? 0;
-  const diff = Math.abs(hs - as_);
-  const hWin = hs > as_;
-  const aWin = as_ > hs;
-
   const headshot = findByName(play.player_name, headshotMap);
-  const pStats = play.player_name && statsSnap ? statsSnap[play.player_name] : null;
-  const aStats = assist && statsSnap ? statsSnap[assist] : null;
+  const stats = play.player_name && statsSnap ? statsSnap[play.player_name] : null;
+  return (
+    <div className="flex items-center gap-3 py-3">
+      <FeedPhoto headshot={headshot} logo={tl} size="lg" />
+      <div className="flex-1 min-w-0">
+        <p className="t-body text-text-1" style={{ fontWeight: 600 }}>{title}</p>
+        {play.player_name && (
+          <p className="t-small text-text-2 flex items-center gap-1.5">
+            {tl && <img src={tl} alt="" width={16} height={16} className="h-4 w-4 shrink-0" />}
+            <span>
+              <FeedName name={play.player_name} ids={idMap}>{abbr(play.player_name)}</FeedName>
+              {stats && <span> &middot; {stats.pts} pt</span>}
+            </span>
+          </p>
+        )}
+        {assist && (
+          <p className="t-small text-text-2">
+            <FeedName name={assist} ids={idMap}>{abbr(assist)}</FeedName> assist
+          </p>
+        )}
+      </div>
+      <span className="shrink-0 text-right">
+        <span className="block t-score text-text-1">{play.away_score ?? 0}-{play.home_score ?? 0}</span>
+        <span className="block t-label tnum text-text-2">{periodLabel(play.quarter)} {play.clock ?? ""}</span>
+      </span>
+    </div>
+  );
+}
 
-  const playerMeta = () => {
-    if (!pStats) return "";
-    if (miss && pStats.fga > 0) return `${pStats.fgm}/${pStats.fga}`;
-    const p = [];
-    if (pStats.pts > 0) p.push(`${pStats.pts} pt`);
-    if (pStats.threes > 0) p.push(`${pStats.threes} three${pStats.threes !== 1 ? "s" : ""}`);
-    return p.join(", ");
-  };
+// Everything else that happened on the court: a label saying what it was, the player, and at the
+// right the player's total of that kind then (as a basket has its score) over the clock. The labels
+// have one width, so the photos line up.
+function LineRow({ play, kind, prevPlay, homeTeam, headshotMap, idMap, statsSnap }) {
+  const { text, by } =
+    kind === "rebound"
+      ? rebound(play)
+      : { text: buildTitle(play.description, getLeadCtx(play, prevPlay, homeTeam)).t, by: play.player_name };
+  const count = countText(kind, play, by, statsSnap);
+  const tl = play.team ? getLogoUrl(play.team) : null;
+  return (
+    <div className="flex items-center gap-2.5 py-2">
+      <span className={`t-label shrink-0 rounded-md py-0.5 feed-label feed-label-${kind}`}>{KIND_WORD[kind]}</span>
+      <FeedPhoto headshot={findByName(by, headshotMap)} logo={tl} size="sm" />
+      <span className="t-small text-text-2 flex-1 min-w-0">
+        {text}
+        {by && (
+          <> <span className="text-text-3 whitespace-nowrap"><FeedName name={by} ids={idMap} inText>{abbr(by)}</FeedName></span></>
+        )}
+      </span>
+      <span className="shrink-0 text-right">
+        {count && <span className="block t-small tnum text-text-1" style={{ fontWeight: 600 }}>{count}</span>}
+        <span className="block t-label tnum text-text-3">{periodLabel(play.quarter)} {play.clock ?? ""}</span>
+      </span>
+    </div>
+  );
+}
 
-  const [reactions, setReactions] = useState({});
-  const [myReaction, setMyReaction] = useState(null);
-  const onReact = useCallback(async (e) => {
-    if (myReaction === e) return;
-    setReactions((prev) => {
-      const n = { ...prev };
-      if (myReaction) n[myReaction] = Math.max(0, (n[myReaction] || 1) - 1);
-      n[e] = (n[e] || 0) + 1;
-      return n;
-    });
-    setMyReaction(e);
-    addReaction(play.id, e).catch(() => {});
-  }, [play.id, myReaction]);
+function FeedPhoto({ headshot, logo, size }) {
+  const box = size === "lg" ? "h-11 w-11" : "h-7 w-7";
+  return (
+    <div className={`${box} shrink-0 rounded-md overflow-hidden bg-surface-2 border border-border`}>
+      {headshot ? (
+        <img src={headshot} alt="" width={48} height={48} loading="lazy" className="w-full h-full object-cover" />
+      ) : logo ? (
+        <img src={logo} alt="" width={48} height={48} loading="lazy" className={`w-full h-full object-contain ${size === "lg" ? "p-2" : "p-1"}`} />
+      ) : null}
+    </div>
+  );
+}
 
-  // Compact row for secondary events (subs, rebounds, jump balls). Both players in a
-  // substitution are links.
-  if (muted) {
-    const sub = (play.description || "").match(SUBSTITUTION);
+// Substitutions, jump balls, reviews: what happened, in a quiet line. Several substitutions of one
+// team at one moment are one line.
+function QuietRow({ plays, idMap }) {
+  const [play] = plays;
+  const tl = play.team ? getLogoUrl(play.team) : null;
+  const subs = plays.map((p) => (p.description || "").match(SUBSTITUTION));
+  return (
+    <div className="flex items-center gap-3 py-2">
+      {tl && <img src={tl} alt="" width={20} height={20} className="h-5 w-5 shrink-0" />}
+      <span className="t-small text-text-3">
+        {subs.length > 1 ? (
+          <>
+            {subs.length} substitutions:{" "}
+            {subs.map((s, i) => (
+              <span key={s[1] + i}>
+                {i > 0 && ", "}
+                <FeedName name={s[1]} ids={idMap} inText>{s[1]}</FeedName>
+              </span>
+            ))}{" "}
+            in
+          </>
+        ) : subs[0] ? (
+          <>
+            <FeedName name={subs[0][1]} ids={idMap} inText>{subs[0][1]}</FeedName> in for{" "}
+            <FeedName name={subs[0][2]} ids={idMap} inText>{subs[0][2]}</FeedName>
+          </>
+        ) : (
+          play.description
+        )}
+      </span>
+    </div>
+  );
+}
+
+// The plays of one row: one play, or several substitutions of one team at one moment.
+export function feedRows(plays) {
+  const rows = [];
+  for (const play of plays) {
+    const last = rows[rows.length - 1];
+    const first = last?.[0];
+    const same =
+      first && playKind(play) === "sub" && playKind(first) === "sub" &&
+      first.team === play.team && first.quarter === play.quarter && first.clock === play.clock;
+    if (same) last.push(play);
+    else rows.push([play]);
+  }
+  return rows;
+}
+
+function PlayRow({ plays, fresh, ...rest }) {
+  const [play] = plays;
+  const kind = playKind(play);
+  const row = fresh ? "px-4 feed-new" : "px-4";
+  if (kind === "made") {
     return (
-      <div className="flex items-center gap-3 py-2.5">
-        {tl && <img src={tl} alt="" width={20} height={20} className="h-5 w-5" />}
-        <span className="t-small text-text-2">
-          {sub ? (
-            <>
-              <FeedName name={sub[1]} ids={idMap}>{sub[1]}</FeedName> enters the game for{" "}
-              <FeedName name={sub[2]} ids={idMap}>{sub[2]}</FeedName>
-            </>
-          ) : (
-            play.description
-          )}
-        </span>
+      <div data-testid="feed-made" className={`${row} feed-wash`} style={play.team ? feedWash(play.team) ?? undefined : undefined}>
+        <BasketRow play={play} {...rest} />
       </div>
     );
   }
-
-  const meta = playerMeta();
-
+  if (KIND_WORD[kind]) {
+    return (
+      <div data-testid="feed-line" className={row}>
+        <LineRow play={play} kind={kind} {...rest} />
+      </div>
+    );
+  }
   return (
-    <div className="py-4">
-      {/* Score row */}
-      <div className="flex items-center mb-3">
-        <div className="flex items-center gap-2">
-          {aLogo && <img src={aLogo} alt="" width={20} height={20} className="h-5 w-5 object-contain" />}
-          <span className={`t-small tnum font-semibold ${aWin ? "text-live" : "text-text-2"}`}>{as_}</span>
-          <span className="t-small text-text-3">-</span>
-          <span className={`t-small tnum font-semibold ${hWin ? "text-live" : "text-text-2"}`}>{hs}</span>
-          {hLogo && <img src={hLogo} alt="" width={20} height={20} className="h-5 w-5 object-contain" />}
-          <span className="t-small tnum text-text-3 ml-2">{periodLabel(play.quarter)} {play.clock ?? ""}</span>
-        </div>
-
-        {diff > 0 && <span className="t-small tnum text-text-3 ml-auto">{'▼'} {diff}</span>}
-      </div>
-
-      {/* Main content */}
-      <div className="flex items-start gap-3">
-        {/* Outer wrapper stays un-clipped so the corner badge (negative-offset) isn't cut
-            off by the avatar's own overflow-hidden - the base structured it the same way. */}
-        <div className="relative h-10 w-10 sm:h-12 sm:w-12 shrink-0">
-          <div className="h-full w-full rounded-md overflow-hidden bg-surface-2 border border-border">
-            {headshot ? (
-              <img src={headshot} alt="" width={48} height={48} loading="lazy" className="w-full h-full object-cover" />
-            ) : tl ? (
-              <img src={tl} alt="" width={48} height={48} loading="lazy" className="w-full h-full object-contain p-2" />
-            ) : null}
-          </div>
-          {/* Team logo corner badge - only needed when the headshot is already occupying the avatar */}
-          {headshot && tl && (
-            <img
-              src={tl}
-              alt=""
-              width={16}
-              height={16}
-              className="absolute -bottom-1 -right-1 h-4 w-4 rounded-sm border border-border bg-surface-1"
-            />
-          )}
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <p className="t-body font-semibold text-text-1">{title}</p>
-
-          {play.player_name && (
-            <p className="t-small text-text-2 mt-1 flex items-center gap-1.5">
-              {tl && <img src={tl} alt="" width={16} height={16} className="h-4 w-4 shrink-0" />}
-              <span>
-                <FeedName name={play.player_name} ids={idMap}>{abbr(play.player_name)}</FeedName>
-                {meta && <span className="text-text-3"> &middot; {meta}</span>}
-              </span>
-            </p>
-          )}
-
-          {assist && (
-            <p className="t-small text-text-3 mt-0.5 flex items-center gap-1.5">
-              {tl && <img src={tl} alt="" width={16} height={16} className="h-4 w-4 shrink-0" />}
-              <span>
-                <FeedName name={assist} ids={idMap}>{abbr(assist)}</FeedName>
-                {aStats && aStats.ast > 0 && <span> &middot; {aStats.ast} ast</span>}
-              </span>
-            </p>
-          )}
-        </div>
-      </div>
-
-      {/* Reaction */}
-      {(scoring || miss) && (
-        <div className="flex items-center gap-2 mt-3 ml-[52px] sm:ml-[60px]">
-          <button
-            type="button"
-            aria-label="React with fire"
-            onClick={() => onReact("fire")}
-            className={`t-small rounded-md px-2 py-1 transition-colors duration-300 ${
-              myReaction === "fire" ? "bg-surface-2 text-text-1" : "text-text-3 hover:bg-surface-2"
-            }`}
-          >
-            {'\u{1F525}'}
-            {(reactions.fire || 0) > 0 && <span className="tnum ml-1">{reactions.fire}</span>}
-          </button>
-        </div>
-      )}
+    <div data-testid="feed-quiet" className={row}>
+      <QuietRow plays={plays} idMap={rest.idMap} />
     </div>
   );
 }
@@ -372,7 +333,7 @@ function PlayCard({ play, prevPlay, homeTeam, awayTeam, statsSnap, headshotMap, 
 function TimeoutDivider({ play }) {
   const tl = play.team ? getLogoUrl(play.team) : null;
   return (
-    <div className="flex items-center justify-center gap-3 py-3">
+    <div className="flex items-center justify-center gap-3 py-3 px-4">
       <span className="flex-1 h-px bg-border" />
       {tl && <img src={tl} alt="" width={16} height={16} className="h-4 w-4" />}
       <span className="t-label text-text-3">Timeout</span>
@@ -399,9 +360,9 @@ export function LiveFeed({ gameId, status = "scheduled", homeTeam, awayTeam, pla
   const error = playsProp ? null : internal.error;
 
   const feedRef = useRef(null);
-  const prevCount = useRef(0);
+  const { freshId, unseen, announced, arrivedAt, onScroll, showNew } = useNewPlays(plays, feedRef);
 
-  const snapshots = useMemo(() => buildStatsSnapshots(plays), [plays]);
+  const snapshots = useMemo(() => runningStats(plays), [plays]);
 
   // Build headshot map from the boxData passed in, or fetch if standalone
   const [headshotMap, setHeadshotMap] = useState({});
@@ -420,10 +381,11 @@ export function LiveFeed({ gameId, status = "scheduled", homeTeam, awayTeam, pla
     }
   }, [gameId, boxDataProp, playsProp, status]);
 
-  useEffect(() => {
-    if (plays.length > prevCount.current && feedRef.current) feedRef.current.scrollTop = 0;
-    prevCount.current = plays.length;
-  }, [plays.length]);
+  // When the last play came: seen arriving, or (on opening the page) when it was stored.
+  const playing = status === "live" || status === "halftime";
+  const stored = plays[0]?.created_at ? Date.parse(plays[0].created_at) : null;
+  const lastPlayAt = arrivedAt ?? stored;
+  const seconds = useSecondsSince(lastPlayAt ?? 0, playing && lastPlayAt !== null);
 
   if (error) {
     return (
@@ -449,6 +411,9 @@ export function LiveFeed({ gameId, status = "scheduled", homeTeam, awayTeam, pla
             </span>
           )}
         </div>
+        {playing && lastPlayAt !== null && (
+          <span className="t-label tnum text-text-3 ml-auto mr-2">{agoText(seconds)}</span>
+        )}
         {status !== "final" && status !== "scheduled" && (
           connected ? <Badge variant="live" dot>Live</Badge> : <Badge variant="neutral">Reconnecting</Badge>
         )}
@@ -460,26 +425,49 @@ export function LiveFeed({ gameId, status = "scheduled", homeTeam, awayTeam, pla
           {feedEmptyText(status, connected)}
         </p>
       ) : (
-        <div ref={feedRef} className="overflow-y-auto max-h-[calc(100vh-260px)] divide-y divide-border">
-          {plays.map((play, i) => {
-            const desc = (play.description ?? "").toLowerCase();
-            if (desc.includes("timeout") && !desc.includes("shot clock")) {
-              return <TimeoutDivider key={play.id} play={play} />;
-            }
-            const prev = i < plays.length - 1 ? plays[i + 1] : null;
-            return (
-              <PlayCard
-                key={play.id}
-                play={play}
-                prevPlay={prev}
-                homeTeam={homeTeam || ""}
-                awayTeam={awayTeam || ""}
-                statsSnap={snapshots.get(play.id)}
-                headshotMap={headshotMap}
-                idMap={idMap}
-              />
-            );
-          })}
+        <div className="relative -mx-4">
+          <div data-testid="feed-announce" aria-live="polite" className="sr-only">{announced}</div>
+          {unseen > 0 && (
+            <div className="absolute top-2 inset-x-0 z-10 flex justify-center pointer-events-none">
+              <button
+                type="button"
+                onClick={showNew}
+                className="pointer-events-auto t-small rounded-lg bg-accent-fill text-accent-ink px-4 py-1.5 shadow-card"
+                style={{ fontWeight: 600 }}
+              >
+                {newPlays(unseen)}
+              </button>
+            </div>
+          )}
+          <KeepPlace listRef={feedRef}>
+            <div
+              ref={feedRef}
+              data-testid="feed-list"
+              onScroll={onScroll}
+              className="feed-list overflow-y-auto max-h-[calc(100vh-260px)] divide-y divide-border"
+            >
+              {feedRows(plays).map((group, i, groups) => {
+                const [play] = group;
+                const desc = (play.description ?? "").toLowerCase();
+                if (desc.includes("timeout") && !desc.includes("shot clock")) {
+                  return <TimeoutDivider key={play.id} play={play} />;
+                }
+                const before = groups[i + 1]?.[0] ?? null;
+                return (
+                  <PlayRow
+                    key={play.id}
+                    plays={group}
+                    fresh={group.some((p) => p.id === freshId)}
+                    prevPlay={before}
+                    homeTeam={homeTeam || ""}
+                    statsSnap={snapshots.get(play.id)}
+                    headshotMap={headshotMap}
+                    idMap={idMap}
+                  />
+                );
+              })}
+            </div>
+          </KeepPlace>
         </div>
       )}
     </Card>

@@ -33,14 +33,19 @@ from .routers import (
     standings,
     stats,
     teams,
+    visits,
 )
 from .services.espn_client import close_espn_client, init_espn_client
+from .services.game_service import run_schedule_refresh
 from .services.scoreboard_poller import run_scoreboard_poller
 from .services.team_logos import populate_team_logos
+from .services.visit_service import run_visit_retention
 from .ws.live_feed import manager
 from .ws.play_poller import get_recent_plays, run_play_poller
 
 logger = structlog.get_logger(__name__)
+
+HISTORY_LIMIT = 1000  # a whole game, as GET /games/{id}/plays gives it (the longest have over 500)
 
 ADDONS = load_addons()
 
@@ -66,9 +71,15 @@ async def lifespan(app: FastAPI):
     await populate_team_logos()
     logger.info("api.started", host=settings.api_host, port=settings.api_port)
 
-    # Core pollers: recent plays to WebSocket clients, and ESPN scores into PG + Redis.
+    # Core pollers: recent plays to WebSocket clients, ESPN scores into PG + Redis, and the
+    # nightly deletion of visitor records older than 90 days, and the coming week's game times.
     # Add-ons contribute their own background tasks.
-    coros = [run_play_poller(), run_scoreboard_poller()]
+    coros = [
+        run_play_poller(),
+        run_scoreboard_poller(),
+        run_visit_retention(),
+        run_schedule_refresh(),
+    ]
     for addon in ADDONS:
         coros.extend(addon.background_tasks())
     tasks = [asyncio.create_task(c) for c in coros]
@@ -132,6 +143,7 @@ app.include_router(boxscore.router)
 app.include_router(reactions.router)
 app.include_router(comments.router)
 app.include_router(auth.router)
+app.include_router(visits.router)
 mount_addon_routers(app, ADDONS)
 
 
@@ -186,16 +198,18 @@ async def websocket_endpoint(websocket: WebSocket, game_id: str):
     """WebSocket endpoint for live game feeds.
 
     On connect:
-    1. Sends recent play history as {"type": "history", "data": [...]}
-    2. Streams new plays as {"type": "play", "data": {...}}
+    1. Sends the game's plays as {"type": "history", "data": [...]}
+    2. Streams new plays as {"type": "play", "data": {...}}, corrected or renumbered ones as
+       {"type": "play_update", "data": [...]}, and the row ids of plays ESPN took back as
+       {"type": "play_removed", "data": {"ids": [...]}}
 
-    The client should merge history with any REST-fetched data by play id (a
-    play's sequence number can change when ESPN renumbers).
+    The client should merge history with any REST-fetched data by play id (a play's sequence
+    number can change when ESPN renumbers); of two copies the one with the later updated_at.
     """
     await manager.connect(websocket, game_id)
     try:
         # Send recent play history
-        recent = await get_recent_plays(game_id, limit=500)
+        recent = await get_recent_plays(game_id, limit=HISTORY_LIMIT)
         await websocket.send_text(
             json.dumps(
                 {

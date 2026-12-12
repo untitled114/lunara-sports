@@ -151,6 +151,8 @@ async def _poll_scoreboard() -> None:
                         "quarter": parsed["quarter"],
                         "clock": parsed["clock"],
                         "venue": parsed["venue"],
+                        # ESPN moves games; the stored time follows.
+                        "start_time": parsed["start_time"],
                     },
                 )
             )

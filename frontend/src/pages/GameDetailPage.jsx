@@ -200,8 +200,14 @@ function ScoreboardHeader({ game, standings, standingsMeta }) {
 
 /* --- Main Page --- */
 
+// Each game is a page of its own (the key): moving to another game starts fresh, so an
+// answer still on its way for the game before cannot land on the one now on screen.
 export default function GameDetailPage() {
   const { id } = useParams();
+  return <GamePage key={id} id={id} />;
+}
+
+function GamePage({ id }) {
   const [game, setGame] = useState(null);
   const matchup = game ? `${game.away_team} at ${game.home_team}` : 'Game';
   usePageMeta(matchup, game ? `Play by play and the box score for ${matchup}.` : 'Play by play and the box score.');

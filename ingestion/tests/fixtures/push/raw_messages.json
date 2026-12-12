@@ -1,0 +1,45 @@
+{
+ "_source": "Three raw messages as received from ESPN's push service on 2026-11-30 (NBA game topics): one plain, one compressed and one that points at a checkpoint; real, unedited.",
+ "compressed": {
+  "tc": "gp-basketball-nba-401910064",
+  "mid": 1899,
+  "pl": "{\"ts\":1796094073319,\"~c\":1,\"pl\":\"eJyLrlbKL1CyUipKzc0vS1XSUSpILMkA8vVT80oySzJTi/ULchIri/VNDAwtDQ0MzEzMjAyVanVw6YIqNrJAVgMUTMamyExfJTu1EihRlphTmgqUQbLEmBgDzPEYYKJUGwsADaNA4Q==\"}",
+  "ops": [
+   {
+    "op": "remove",
+    "path": "/entities/plays/401910064621"
+   },
+   {
+    "op": "remove",
+    "path": "/plays/428"
+   },
+   {
+    "op": "replace",
+    "path": "/plays/426/$key",
+    "value": "401910064623"
+   },
+   {
+    "op": "replace",
+    "path": "/plays/427/$key",
+    "value": "401910064624"
+   }
+  ]
+ },
+ "plain": {
+  "tc": "gp-basketball-nba-401910065",
+  "mid": 1708,
+  "pl": "{\"ts\":1796093982478,\"~c\":0,\"pl\":[{\"op\":\"remove\",\"path\":\"/keyPlays/2\"}]}",
+  "ops": [
+   {
+    "op": "remove",
+    "path": "/keyPlays/2"
+   }
+  ]
+ },
+ "pointer": {
+  "tc": "gp-basketball-nba-401910065",
+  "mid": 2083,
+  "pl": "{\"useCDN\":true,\"eventId\":\"2082\",\"edgeUrl\":\"https://fcast.espncdn.com/FastcastService/pubsub/profiles/12000/topic/gp-basketball-nba-401910065/message/2082/checkpoint\"}",
+  "edgeUrl": "https://fcast.espncdn.com/FastcastService/pubsub/profiles/12000/topic/gp-basketball-nba-401910065/message/2082/checkpoint"
+ }
+}

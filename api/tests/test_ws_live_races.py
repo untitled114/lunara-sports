@@ -1,4 +1,4 @@
-"""Live-game WebSocket races: watermarks on join/leave, broadcast under churn,
+"""Live-game WebSocket races: what a joiner and an emptied room change, broadcast under churn,
 slow clients, and the poller's rate-limited warning while Postgres is down."""
 
 from __future__ import annotations
@@ -32,27 +32,29 @@ async def _seed(session_factory, game_id: str, seqs: list[int], id_base: int) ->
 
 
 @pytest.fixture
-def watermarks(monkeypatch):
-    marks: dict[str, int] = {}
-    monkeypatch.setattr(play_poller, "_watermarks", marks)
-    return marks
+def rooms(monkeypatch):
+    made: dict[str, play_poller.Room] = {}
+    monkeypatch.setattr(play_poller, "_rooms", made)
+    return made
 
 
-# a joiner must not advance the broadcast watermark
+# a joiner must not change what the poller still has to send
 
 
 class TestJoinDoesNotSkipPlays:
-    async def test_new_joiner_keeps_the_existing_watermark(self, session_factory, watermarks):
-        """Plays 2-3 were committed after the poller's last cycle (watermark 1). A
+    async def test_new_joiner_keeps_the_existing_room(self, session_factory, rooms):
+        """Plays 2-3 were committed after the poller's last cycle (which sent 1). A
         second client joining now gets them in its history, but the already-connected
         clients must still receive 2-3 from the poller's next cycle."""
-        await _seed(session_factory, "g-join", [1, 2, 3], id_base=7000)
-        watermarks["g-join"] = 7001  # the row id of play 1
+        await _seed(session_factory, "g-join", [1], id_base=7000)
+        with patch("src.ws.play_poller.get_session_factory", return_value=session_factory):
+            await play_poller.get_recent_plays("g-join")
+        await _seed(session_factory, "g-join", [2, 3], id_base=7000)
 
         with patch("src.ws.play_poller.get_session_factory", return_value=session_factory):
             history = await play_poller.get_recent_plays("g-join")
         assert [p["sequence_number"] for p in history] == [1, 2, 3]
-        assert watermarks["g-join"] == 7001  # untouched by the join
+        assert list(rooms["g-join"].sent) == [7001]  # untouched by the join
 
         sent: list[int] = []
 
@@ -65,19 +67,17 @@ class TestJoinDoesNotSkipPlays:
         ):
             await play_poller.poll_once(session_factory)
         assert sent == [2, 3]
-        assert watermarks["g-join"] == 7003
+        assert list(rooms["g-join"].sent) == [7001, 7002, 7003]
 
-    async def test_first_joiner_starts_the_watermark_at_the_db_max(
-        self, session_factory, watermarks
-    ):
+    async def test_first_joiner_starts_the_room_at_the_stored_plays(self, session_factory, rooms):
         await _seed(session_factory, "g-first", [4, 9], id_base=7100)
         with patch("src.ws.play_poller.get_session_factory", return_value=session_factory):
             await play_poller.get_recent_plays("g-first")
-        assert watermarks["g-first"] == 7109  # the game's highest row id
+        assert list(rooms["g-first"].sent) == [7104, 7109]
 
 
-class TestEmptyRoomDropsWatermark:
-    async def test_a_renumbered_play_is_not_sent_again(self, session_factory, watermarks):
+class TestEmptyRoomIsForgotten:
+    async def test_a_renumbered_play_is_not_sent_again(self, session_factory, rooms):
         """ESPN renumbers plays mid-game and ingestion updates their sequence numbers in
         place; a play already sent keeps its row id, so it is not broadcast again."""
         await _seed(session_factory, "g-renum", [1, 2], id_base=7200)
@@ -101,31 +101,29 @@ class TestEmptyRoomDropsWatermark:
             await play_poller.poll_once(session_factory)
         assert sent == [7203]  # only the new play
 
-    async def test_last_disconnect_drops_the_games_watermark(self, watermarks):
-        watermarks["g-empty"] = 42
-        watermarks["g-other"] = 7
+    async def test_last_disconnect_forgets_the_room(self, rooms):
+        rooms["g-empty"], rooms["g-other"] = play_poller.Room(), play_poller.Room()
         ws1, ws2 = _ws(), _ws()
         await manager.connect(ws1, "g-empty")
         await manager.connect(ws2, "g-empty")
 
         await manager.disconnect(ws1, "g-empty")
-        assert watermarks["g-empty"] == 42  # room still has a client
+        assert "g-empty" in rooms  # room still has a client
 
         await manager.disconnect(ws2, "g-empty")
-        assert "g-empty" not in watermarks  # a later first joiner starts fresh
-        assert watermarks["g-other"] == 7
+        assert list(rooms) == ["g-other"]  # a later first joiner starts fresh
 
-    async def test_broadcast_that_empties_the_room_drops_the_watermark(self, watermarks):
-        watermarks["g-dead"] = 5
+    async def test_broadcast_that_empties_the_room_forgets_it(self, rooms):
+        rooms["g-dead"] = play_poller.Room()
         ws = _ws(send=RuntimeError("gone"))
         await manager.connect(ws, "g-dead")
         await manager.broadcast("g-dead", {"type": "ping"})
         assert "g-dead" not in manager.active_games()
-        assert "g-dead" not in watermarks
+        assert "g-dead" not in rooms
 
-    async def test_forgetting_an_unknown_game_is_a_no_op(self, watermarks):
-        play_poller.forget_watermark("never-seen")
-        assert watermarks == {}
+    async def test_forgetting_an_unknown_game_is_a_no_op(self, rooms):
+        play_poller.forget_room("never-seen")
+        assert rooms == {}
 
     async def test_a_failing_room_listener_does_not_break_disconnect(self):
         mgr = ConnectionManager()

@@ -24,7 +24,7 @@ done
 
 # venv NAME DIR: a venv with DIR's package and dev extras under DIR's constraints.
 venv() {
-    local name="$1" dir="$2" env=".ci/$1"
+    local dir="$2" env=".ci/$1"
     local stamp
     stamp="$(cat "$dir/pyproject.toml" "$dir/constraints.txt" | sha256sum | cut -c1-16)"
     if [ ! -f "$env/.stamp" ] || [ "$(cat "$env/.stamp")" != "$stamp" ]; then

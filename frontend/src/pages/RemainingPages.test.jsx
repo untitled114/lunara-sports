@@ -8,6 +8,7 @@ import statsTeams from '@/test/fixtures/statsTeams.json'
 import statsTeams2027 from '@/test/fixtures/statsTeams2027.json'
 import gamesOct03 from '@/test/fixtures/gamesOct03.json'
 import gamesJan15Final from '@/test/fixtures/gamesJan15Final.json'
+import gamesHalftime from '@/test/fixtures/games-20261130-halftime.json'
 import gamesNext from '@/test/fixtures/gamesNext.json'
 // Tonight's real slate (SA @ POR live), the reconciled MIA @ PHI plays, and the leaders as
 // the API computes them (player_count 481), each with its _source.
@@ -74,12 +75,29 @@ beforeEach(() => {
 })
 
 describe('PrivacyPage', () => {
-  it('says what is measured: no analytics of its own, and Cloudflare Web Analytics', () => {
+  // The Privacy page's wording, section by section.
+  const SECTIONS = {
+    '1. Information Collected':
+      'Lunara Sports does not require an account, and we never ask for your name or email. To count how many people use the site and which pages they open, your browser keeps a random number for this site that is not linked to you. With it we record the pages you open and when, whether you scrolled, clicked or typed on them (so we count people, not automated visits), your country, whether you use a phone or a computer, and the website that linked you here, if any. The country comes from Cloudflare, which delivers the site; we never store your IP address. Your display preferences (favorite team, text size, glow, time zone) stay in your browser.',
+    '2. Cookies & Local Storage':
+      "We use no cookies. Your browser's local storage keeps your display preferences and the random number above. Clearing this site's data in your browser removes both, and you get a new number on your next visit.",
+    '4. Analytics':
+      'We count visitors ourselves, as described in section 1. Each page record is deleted after 90 days, and the record of your random number 90 days after your last visit. We do not count browsers that send Global Privacy Control or Do Not Track. Cloudflare also adds Cloudflare Web Analytics: it uses no cookies and does not identify you, and it reports only totals, such as page views, how fast pages load, countries and browsers.',
+    "6. Children's Privacy":
+      'Lunara Sports is a general-audience informational service. We do not knowingly collect information from children under 13. The visitor records described above hold no names, contact details or IP addresses.',
+    '5. Data Sharing':
+      'We do not sell, trade, rent, or otherwise share any data with third parties. Visitor records are used only to see how many people use the site and which pages they open.',
+  }
+
+  it('says exactly what the visitor counter keeps, how long, and how to opt out', () => {
     wrap(<PrivacyPage />)
     assertNoBannedWords(document.body.textContent)
-    expect(screen.getByText(/runs no analytics or tracking of its own/)).toBeInTheDocument()
-    expect(screen.getByText(/Cloudflare Web Analytics/)).toBeInTheDocument()
-    expect(document.body.textContent).not.toMatch(/does not currently use any analytics/)
+    for (const [title, body] of Object.entries(SECTIONS)) {
+      expect(screen.getByText(title)).toBeInTheDocument()
+      expect(screen.getByText(body)).toBeInTheDocument()
+    }
+    expect(screen.getByText('Last updated: November 26, 2026')).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/runs no analytics or tracking of its own/)
   })
 })
 
@@ -113,11 +131,10 @@ describe('LandingPage', () => {
   })
 
   it('shows "Live now" with its ping only while a game is live or at halftime', () => {
-    // Rendering-state override: a real completed game (GET /games/?game_date=
-    // 2026-01-15) with only its status changed; no game is live in the API right now.
+    // The real slate of 2026-11-30 at 8:05 PM ET: WSH @ CHA at halftime, DEN @ DET live.
     for (const status of ['live', 'halftime']) {
       scoreboard.useScoreboard.mockReturnValue({
-        games: [{ ...gamesJan15Final.data[0], status }],
+        games: [gamesHalftime.data.find((g) => g.status === status)],
         connected: true,
         loading: false,
       })

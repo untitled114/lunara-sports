@@ -10,6 +10,7 @@ restarted collector resends every play; the sink's upsert writes only changes.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import httpx
@@ -78,8 +79,14 @@ _EVENT_TYPE_MAP = {
 }
 
 # Regex to extract the first player name from ESPN play text.
-# Matches patterns like "LeBron James makes..." or "De'Aaron Fox misses..."
-_PLAYER_RE = re.compile(r"^([A-Z][a-zA-Z'\-\.]+(?: (?:Jr\.|Sr\.|III|II|IV|[A-Z][a-zA-Z'\-\.]+))+)")
+# Matches patterns like "LeBron James makes..." or "De'Aaron Fox misses...". A small part counts
+# only in front of a capital ("Tristan da Silva"), never a verb.
+_CAP = r"[A-Z][a-zA-Z'\-\.]+"
+_SMALL = r"(?:da|de|del|della|den|der|di|do|dos|du|la|le|ten|van|von)"
+_PLAYER_RE = re.compile(rf"^({_CAP}(?: (?:{_SMALL} )*{_CAP})+)")
+
+# Events of a team ("Bucks Full timeout", "Trail Blazers offensive team rebound").
+_TEAM_EVENT_RE = re.compile(r"\b(?:timeout|team rebound|coach's challenge)$", re.IGNORECASE)
 
 
 def _normalize_event_type(event_text: str) -> str:
@@ -102,7 +109,7 @@ def _normalize_event_type(event_text: str) -> str:
 
 def _extract_player_name(text: str) -> str | None:
     """Extract the primary player name from ESPN play description text."""
-    if not text:
+    if not text or _TEAM_EVENT_RE.search(text):
         return None
     m = _PLAYER_RE.match(text)
     if m:
@@ -209,16 +216,42 @@ class PlayByPlayCollector(BaseCollector):
         sink: Shared event sink the plays are produced to.
         game_id: ESPN game identifier to poll.
         http: Shared ESPN HTTP client (owned - and closed - by the caller).
+        gate: Says whether to store a play (its stored fields); none: every play.
+        listed: Told the ids ESPN lists, at every answer; gives those to offer (again).
+        skip_forever: Whether a play that does not parse is never looked at again.
     """
 
-    def __init__(self, settings: Settings, sink: EventSink, game_id: str, http: EspnHttp) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        sink: EventSink,
+        game_id: str,
+        http: EspnHttp,
+        gate: Callable[[dict], bool] | None = None,
+        listed: Callable[[set[str]], set[str]] | None = None,
+        skip_forever: bool = True,
+    ) -> None:
         self.settings = settings
         self.sink = sink
         self.game_id = game_id
         self.http = http
         self._produced: dict[str, tuple] = {}  # ESPN play id -> fields last produced
         self._skipped: set[str] = set()  # ids that did not parse (warned once)
+        self._gate = gate  # whether to store a play; a refused one is offered again
+        self._tell_listed = listed
+        self._skip_forever = skip_forever
+        self._refused: dict[str, dict] = {}  # plays the gate refused so far, newest fields
+        self._listed: set[str] = set()  # the plays in ESPN's newest list
         self._circuit_breaker = CircuitBreaker()
+
+    @property
+    def fingerprints(self) -> dict[str, tuple]:
+        """The fields last produced of each play, by ESPN's play id."""
+        return dict(self._produced)
+
+    def drop(self, play_id: str) -> None:
+        """Forget a play: if it is listed again it is new."""
+        self._produced.pop(play_id, None)
 
     @property
     def new_play_count(self) -> int:
@@ -250,11 +283,15 @@ class PlayByPlayCollector(BaseCollector):
         polled_at = datetime.now(timezone.utc)
         team_map = _build_team_map(data.get("header", {}))
         raw_plays = data.get("plays", [])
+        self._listed = {str(raw.get("id") or "") for raw in raw_plays}
+        if self._tell_listed is not None:
+            for play_id in self._tell_listed(self._listed):
+                self.drop(play_id)
 
         changed = []
         for position, raw in enumerate(raw_plays):
             play_id = str(raw.get("id") or "")
-            if not play_id or play_id in self._skipped:
+            if not play_id or (self._skip_forever and play_id in self._skipped):
                 continue
             # One malformed play (e.g. null text) must not fail every cycle
             # and block the rest of the game: skip it, loudly, once.
@@ -264,6 +301,8 @@ class PlayByPlayCollector(BaseCollector):
             except Exception as exc:
                 parsed, error = None, repr(exc)
             if parsed is None:
+                if play_id in self._skipped:
+                    continue
                 self._skipped.add(play_id)
                 logger.warning(
                     "pbp.play_skipped",
@@ -288,6 +327,16 @@ class PlayByPlayCollector(BaseCollector):
             known_plays=len(self._produced),
         )
         return changed
+
+    def _gated(self, plays: list[dict]) -> list[dict]:
+        """The plays the gate lets through: a refused one waits, and is asked about again as long
+        as ESPN lists it (a play it no longer lists was taken back)."""
+        for play in plays:
+            self._refused[play["play_id"]] = play
+        let_through = [p for i, p in self._refused.items() if i in self._listed and self._gate(p)]
+        for play in let_through:
+            del self._refused[play["play_id"]]
+        return let_through
 
     async def poll(self) -> None:
         """Run one poll cycle: produce new plays to the sink and flush it.
@@ -318,6 +367,9 @@ class PlayByPlayCollector(BaseCollector):
                 error=str(exc),
             )
             return
+
+        if self._gate is not None:
+            plays = self._gated(plays)
 
         for play in plays:
             self.sink.produce(topic=TOPIC, key=self.game_id, value=play)

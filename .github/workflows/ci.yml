@@ -9,7 +9,26 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  lint:
+    name: lint (ruff, shellcheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+      # Formatting, import order and errors in both services and the cross-service tests, with
+      # the ruff version each service pins.
+      - run: scripts/check.sh --stage lint
+        env:
+          CHECK_PYTHON: python
+      - run: shellcheck scripts/check.sh
+
+  test:
+    name: tests (coverage gate 99.1%)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
@@ -25,6 +44,9 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    env:
+      CHECK_PYTHON: python
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/lunara_it
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -32,13 +54,23 @@ jobs:
       - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
         with:
           python-version: "3.12"
+      # Each service's suite fails below 99.1% line and branch coverage (its pyproject.toml).
+      - run: scripts/check.sh --stage api
+      - run: scripts/check.sh --stage ingestion
+      # The real-PostgreSQL tests across both services.
+      - run: scripts/check.sh --stage integration
+
+  website:
+    name: website (tests, design check, build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      # Lint, both services' suites, the real-PostgreSQL tests and the website, each in its own environment.
-      - run: scripts/check.sh --stage all
-        env:
-          CHECK_PYTHON: python
-          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/lunara_it
+      - run: scripts/check.sh --stage frontend

@@ -97,7 +97,7 @@ class TestPlayPollerLoop:
 
     async def test_poll_broadcasts_plays(self, session_factory):
         from src.db.models import Play
-        from src.ws.play_poller import _poll_once, _watermarks
+        from src.ws.play_poller import Room, _poll_once, _rooms
 
         async with session_factory() as sess:
             sess.add(
@@ -116,7 +116,7 @@ class TestPlayPollerLoop:
             )
             await sess.commit()
 
-        _watermarks["poll-game"] = 0
+        _rooms["poll-game"] = Room()
 
         mock_manager = MagicMock()
         mock_manager.active_games.return_value = ["poll-game"]
@@ -128,4 +128,4 @@ class TestPlayPollerLoop:
         ):
             await _poll_once()
             mock_manager.broadcast.assert_called()
-            assert _watermarks["poll-game"] == 200  # the row id, not the sequence number
+            assert list(_rooms["poll-game"].sent) == [200]  # the row id, not the sequence number

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { TEAM_COLORS, teamWash, luminance, WASH_MAX_ALPHA, WASH_MAX_LUMINANCE } from './teamColors'
+import { TEAM_COLORS, teamWash, feedWash, luminance, WASH_MAX_ALPHA, WASH_MAX_LUMINANCE } from './teamColors'
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
 const contrast = (a, b) => {
@@ -30,5 +30,36 @@ describe('teamWash (game header team washes)', () => {
 
   it('caps a pale primary (SA silver) well below a dark one (DEN navy)', () => {
     expect(parseInt(teamWash('SA').strength, 10)).toBeLessThan(parseInt(teamWash('DEN').strength, 10))
+  })
+})
+
+
+describe('feedWash (the live feed\'s baskets)', () => {
+  const CARD = [0x19, 0x19, 0x1c]
+  const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const mixed = (abbrev) => {
+    const w = feedWash(abbrev)
+    const a = Number.parseInt(w['--wash-strength'], 10) / 100
+    return rgb(w['--wash']).map((v, i) => CARD[i] + (v - CARD[i]) * a)
+  }
+
+  it('shows on the card for every team, and keeps the text on it readable', () => {
+    for (const abbrev of Object.keys(TEAM_COLORS)) {
+      const wash = luminance(mixed(abbrev))
+      expect(contrast(wash, luminance(CARD)), abbrev).toBeGreaterThanOrEqual(1.1)
+      expect(contrast(wash, luminance(rgb('#B0B0B6'))), abbrev).toBeGreaterThanOrEqual(4.5)
+      expect(wash, abbrev).toBeLessThanOrEqual(WASH_MAX_LUMINANCE + 0.001)
+    }
+  })
+
+  it('is the main color where it shows, the second one where it does not', () => {
+    expect(feedWash('BOS')['--wash']).toBe(TEAM_COLORS.BOS.primary)
+    expect(feedWash('WSH')['--wash']).toBe(TEAM_COLORS.WSH.secondary)
+    expect(feedWash('CHA')['--wash']).toBe(TEAM_COLORS.CHA.secondary)
+  })
+
+  it('is nothing for an unknown team', () => {
+    expect(feedWash('XYZ')).toBeNull()
   })
 })

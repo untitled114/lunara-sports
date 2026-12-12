@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -10,15 +12,22 @@ import pytest
 
 from src.services.espn_client import (
     CALENDAR_TTL,
+    LIVE_SUMMARY_TTL,
     SCOREBOARD_TTL,
     STANDINGS_TTL,
+    SUMMARY_TTL,
     _cached_get,
     _get_client,
     close_espn_client,
+    get_all_player_stats,
     get_athlete_gamelog,
     get_athlete_info,
     get_athlete_stats,
     get_game_summary,
+    get_game_summary_fresh,
+    get_player_count,
+    get_qualified_leaders,
+    get_roster,
     get_scoreboard,
     get_scoreboard_calendar,
     get_standings,
@@ -152,7 +161,7 @@ class TestGetStandings:
         result = await get_standings(season=2026)
         assert result == {"children": [], "seasons": [{"year": 2026}]}
         client.get.assert_called_once_with(
-            "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings?season=2026",
+            "https://site.web.api.espn.com/apis/v2/sports/basketball/nba/standings?season=2026",
             params=None,
         )
         mock_redis.set.assert_called_once()
@@ -166,6 +175,31 @@ class TestGetGameSummary:
         resp.json.return_value = {"boxscore": {}}
         result = await get_game_summary("401810001")
         assert result == {"boxscore": {}}
+
+    # Real ESPN summaries (fixtures/README.md): one game while it was played and after it
+    # ended, and a game before tip-off.
+    @pytest.mark.parametrize("fetch", [get_game_summary, get_game_summary_fresh])
+    @pytest.mark.parametrize(
+        "capture, ttl",
+        [
+            ("espn_summary_401909297_live.json", LIVE_SUMMARY_TTL),
+            ("espn_summary_401910061_pre.json", LIVE_SUMMARY_TTL),
+            ("espn_summary_401909297_final.json", SUMMARY_TTL),
+        ],
+    )
+    async def test_only_a_finished_games_summary_is_kept_for_minutes(
+        self, mock_redis, mock_http, fetch, capture, ttl
+    ):
+        _, resp = mock_http
+        resp.json.return_value = json.loads(
+            (Path(__file__).parent / "fixtures" / capture).read_text()
+        )
+        await fetch("401909297")
+        assert mock_redis.set.call_args.kwargs["ex"] == ttl
+
+    def test_a_live_summary_is_at_most_as_old_as_espns_own_copy(self):
+        # ESPN renews a game's summary every 10 seconds.
+        assert LIVE_SUMMARY_TTL == 10
 
 
 class TestUncachedWrapperFunctions:
@@ -232,6 +266,18 @@ class TestClientLifecycle:
             # Cleanup
             espn_client._client = None
 
+    def test_init_takes_the_client_build_espn_http_makes(self):
+        made = object()
+        with (
+            patch("src.services.espn_client._client", None),
+            patch("src.services.espn_client.build_espn_http", return_value=made),
+        ):
+            init_espn_client()
+            from src.services import espn_client
+
+            assert espn_client._client is made
+            espn_client._client = None
+
     @pytest.mark.asyncio
     async def test_close_disposes_client(self):
         mock_client = AsyncMock()
@@ -246,3 +292,33 @@ class TestTTLConstants:
 
     def test_standings_ttl_long(self):
         assert STANDINGS_TTL >= 1800
+
+
+class TestEspnAddress:
+    """Every ESPN read goes to site.web.api.espn.com, which serves the same data as
+    site.api.espn.com (tested 2026-12-07: 8 of 10 answers identical bytes, 2 equal content)."""
+
+    @pytest.mark.asyncio
+    async def test_every_request_goes_to_site_web_api(self, mock_redis, mock_http):
+        client, resp = mock_http
+        resp.json.return_value = {}
+        await get_standings()
+        await get_standings(season=2026)
+        await get_roster(13)
+        await get_team_roster(13)
+        await get_qualified_leaders(2027, "offensive.avgPoints", 5)
+        await get_all_player_stats(2027)
+        await get_player_count(2027)
+        await get_team_stats(2027)
+        await get_game_summary("401937101")
+        await get_game_summary_fresh("401937101")
+        await get_athlete_stats("1966")
+        await get_athlete_gamelog("1966")
+        await get_athlete_info("1966")
+        await get_scoreboard()
+        await get_scoreboard("20261207")
+        await get_scoreboard_calendar()
+        assert client.get.call_count == 16
+        assert {httpx.URL(c.args[0]).host for c in client.get.call_args_list} == {
+            "site.web.api.espn.com"
+        }

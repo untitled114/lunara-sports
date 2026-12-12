@@ -17,6 +17,7 @@ import signal
 import time
 from asyncio import wait_for as _bounded  # bound by reference: tests patch asyncio.wait_for
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 import structlog
 
@@ -28,6 +29,9 @@ from src.http.espn import EspnHttp
 from src.logging_setup import configure_logging
 from src.reconcile import reconcile_game
 from src.sinks.postgres import PostgresSink
+
+if TYPE_CHECKING:
+    from src.push.feed import PushFeed
 
 logger = structlog.get_logger(__name__)
 
@@ -41,6 +45,65 @@ POLL_FAILED_LOG_WINDOW = 60.0  # seconds - at most one pbp_poll_failed per game 
 PBP_POLL_TIMEOUT = 3.0  # seconds
 # A finished game's reconcile: one ESPN fetch (with its quick retry) and one transaction.
 RECONCILE_TIMEOUT = 15.0  # seconds
+
+# The health check fails once ESPN's scoreboard has not answered this long.
+ESPN_SILENT_SECONDS = 300
+_espn_answered_at = time.monotonic()  # the start counts as an answer: the first comes in seconds
+
+
+def espn_answered() -> None:
+    """ESPN's scoreboard answered."""
+    global _espn_answered_at
+    _espn_answered_at = time.monotonic()
+
+
+def health_answer(now: float | None = None) -> bytes:
+    """200 while ESPN answers; 503 saying for how long it has been silent, after five minutes."""
+    silent = (time.monotonic() if now is None else now) - _espn_answered_at
+    if silent <= ESPN_SILENT_SECONDS:
+        return b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK"
+    body = f"ESPN silent for {int(silent)} s".encode()
+    return b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
+
+
+def build_feed(settings: Settings, sink: PostgresSink) -> PushFeed | None:
+    """The push feed, when the mode asks for one and it can be built; the poll never needs it.
+
+    Its requests go through a client of its own, apart from the poll's. Nothing of it is loaded
+    unless it is wanted.
+    """
+    if settings.push_mode not in ("shadow", "on"):
+        return None
+    try:
+        from src.push.fastcast import Fastcast
+        from src.push.feed import PushFeed
+
+        http = EspnHttp()
+        return PushFeed(Fastcast(http), sink, settings=settings, http=http, mode=settings.push_mode)
+    except Exception as e:
+        logger.warning("push.not_started", error=repr(e))
+        return None
+
+
+def _asking(feed: PushFeed, game_id: str) -> dict[str, Callable]:
+    """How a game's poll asks the feed about its plays; a feed that fails to say never holds a
+    play back, and offers none again."""
+    failed = False
+
+    def asked(answer: Callable, otherwise):
+        nonlocal failed
+        try:
+            return answer()
+        except Exception as e:
+            if not failed:
+                logger.warning("push.gate_failed", game_id=game_id, error=repr(e))
+            failed = True
+            return otherwise
+
+    return {
+        "gate": lambda play: asked(lambda: feed.accepts(game_id, play), True),
+        "listed": lambda ids: asked(lambda: feed.listed(game_id, ids), set()),
+    }
 
 
 async def build_io(settings: Settings) -> tuple[PostgresSink, EspnHttp]:
@@ -111,6 +174,17 @@ async def _run_loops(settings: Settings, sink: PostgresSink, http: EspnHttp) -> 
     active_game_ids: set[str] = set()
     collector_lock = asyncio.Lock()
     poll_failed = _RateLimitedWarning("ingestion.pbp_poll_failed", POLL_FAILED_LOG_WINDOW)
+    feed = build_feed(settings, sink)
+
+    async def follow_push() -> None:
+        try:
+            await feed.run()
+        except Exception as e:
+            logger.warning("push.stopped", error=repr(e))
+        feed.on_drop()  # nothing of it can be trusted any more: the poll stores everything
+
+    async def report_push(gid: str, collector: PlayByPlayCollector) -> None:
+        feed.finish(gid, collector.fingerprints)
 
     async def retire(gid: str, collector: PlayByPlayCollector) -> None:
         """Final poll (plays ESPN posts after the flip to final), then close."""
@@ -124,6 +198,8 @@ async def _run_loops(settings: Settings, sink: PostgresSink, http: EspnHttp) -> 
             game_id=gid,
             plays_collected=collector.new_play_count,
         )
+        if feed is not None:
+            await _quietly(lambda: report_push(gid, collector), "push.report_failed", game_id=gid)
         # ESPN's final play list replaces any stored play it renumbered or dropped.
         await _quietly(
             lambda: _bounded(reconcile_game(settings, sink, http, gid), RECONCILE_TIMEOUT),
@@ -158,8 +234,9 @@ async def _run_loops(settings: Settings, sink: PostgresSink, http: EspnHttp) -> 
                     new_active.add(gid)
                     if gid not in pbp_collectors:
                         logger.info("ingestion.pbp_start", game_id=gid, status=status)
+                        asking = _asking(feed, gid) if feed is not None else {}
                         pbp_collectors[gid] = PlayByPlayCollector(
-                            settings, sink, game_id=gid, http=http
+                            settings, sink, game_id=gid, http=http, **asking
                         )
 
             # Finished games leave the active set now; their final
@@ -169,6 +246,11 @@ async def _run_loops(settings: Settings, sink: PostgresSink, http: EspnHttp) -> 
                 retiring[gid] = pbp_collectors.pop(gid)
 
             active_game_ids = new_active
+            if feed is not None:
+                try:
+                    feed.set_live(new_active)
+                except Exception as e:
+                    logger.warning("push.set_live_failed", error=repr(e))
 
         # Errors are logged inside retire(); the collector is dropped
         # either way (unflushed plays stay in the shared sink).
@@ -187,6 +269,7 @@ async def _run_loops(settings: Settings, sink: PostgresSink, http: EspnHttp) -> 
             try:
                 games = await scoreboard.poll()  # the one ESPN scoreboard fetch this cycle
                 if games is not None:  # None: ESPN error, keep every collector as it is
+                    espn_answered()
                     await sync_collectors(games)
             except Exception as e:
                 logger.warning("ingestion.scoreboard_error", error=str(e))
@@ -223,6 +306,7 @@ async def _run_loops(settings: Settings, sink: PostgresSink, http: EspnHttp) -> 
             except TimeoutError:
                 pass
 
+    push_task = asyncio.create_task(follow_push()) if feed is not None else None
     try:
         # Run both loops concurrently
         await asyncio.gather(
@@ -231,13 +315,16 @@ async def _run_loops(settings: Settings, sink: PostgresSink, http: EspnHttp) -> 
         )
     finally:
         logger.info("ingestion.shutting_down")
+        if push_task is not None:
+            push_task.cancel()
+            await asyncio.gather(push_task, return_exceptions=True)
         for gid, c in pbp_collectors.items():
             await _close_quietly(c.close, "pbp_collector", game_id=gid)
         await _close_quietly(scoreboard.close, "scoreboard")
 
 
 async def health_server() -> None:
-    """Minimal HTTP health server answering 200 OK on HEALTH_HOST:PORT.
+    """Minimal HTTP health server on HEALTH_HOST:PORT: 200 OK while ESPN answers (health_answer).
 
     Binds loopback by default; set HEALTH_HOST to listen on another address.
     """
@@ -246,7 +333,7 @@ async def health_server() -> None:
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         await reader.read(1024)
-        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK")
+        writer.write(health_answer())
         await writer.drain()
         writer.close()
 

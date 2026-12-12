@@ -9,8 +9,10 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -91,6 +93,8 @@ class Play(Base):
     scoring_play: Mapped[bool | None] = mapped_column(Boolean)
     score_value: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When the row last changed (ingestion sets it); created_at on a play never corrected.
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     game: Mapped[Game] = relationship(back_populates="plays")
 
@@ -153,3 +157,42 @@ class Comment(Base):
     play_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("plays.id"))
     body: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Visitor(Base):
+    """A browser the site counts: a random id it keeps in local storage (migration 017)."""
+
+    __tablename__ = "visitors"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    first_seen: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    first_person_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    device: Mapped[str] = mapped_column(String(10), nullable=False)
+    country: Mapped[str | None] = mapped_column(String(2))
+    referrer_host: Mapped[str | None] = mapped_column(String(100))
+
+    __table_args__ = (CheckConstraint("device IN ('phone', 'desktop')", name="ck_visitors_device"),)
+
+
+class PageView(Base):
+    """One page a visitor opened; `person` once someone interacted with it (migration 017)."""
+
+    __tablename__ = "page_views"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    visitor_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("visitors.id", ondelete="CASCADE"), nullable=False
+    )
+    viewed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    path: Mapped[str] = mapped_column(String(200), nullable=False)
+    route: Mapped[str] = mapped_column(String(20), nullable=False)
+    person: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    __table_args__ = (
+        Index("idx_page_views_viewed_at", "viewed_at"),
+        Index("idx_page_views_visitor", "visitor_id"),
+    )

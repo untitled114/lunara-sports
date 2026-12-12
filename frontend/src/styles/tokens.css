@@ -92,6 +92,12 @@ html, body { background: var(--surface-0); color: var(--text-1); font-family: va
     background-image: linear-gradient(90deg, color-mix(in srgb, var(--wash-away, transparent) var(--wash-away-strength, 0%), transparent) 0%, transparent 50%), linear-gradient(270deg, color-mix(in srgb, var(--wash-home, transparent) var(--wash-home-strength, 0%), transparent) 0%, transparent 50%);
   }
 
+  /* A basket in the live feed, in its team's color from the left: --wash and --wash-strength
+     come from utils/teamColors.js feedWash(). */
+  .feed-wash {
+    background-image: linear-gradient(90deg, color-mix(in srgb, var(--wash, transparent) var(--wash-strength, 0%), transparent) 0%, transparent 78%);
+  }
+
   /* The game header's big scores: t-score's weight and tabular numbers, display size. */
   .t-score-display { font-family: var(--font-display); font-size: 30px; line-height: 34px; }
   @media (min-width: 640px) {

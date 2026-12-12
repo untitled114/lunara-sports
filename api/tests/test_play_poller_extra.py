@@ -5,8 +5,9 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 from src.ws.play_poller import (
+    Room,
     _poll_once,
-    _watermarks,
+    _rooms,
     get_recent_plays,
     poll_once,
 )
@@ -27,9 +28,8 @@ class TestPollOnceExtra:
             await _poll_once()
 
     async def test_no_new_plays_for_active_game_skips_broadcast(self, session_factory):
-        """An active game with no plays past its watermark takes the
-        `continue` branch instead of broadcasting."""
-        _watermarks["gtest-empty"] = 0  # its first joiner's history was empty
+        """An active game with nothing new sends nothing."""
+        _rooms["gtest-empty"] = Room()  # its first joiner's history was empty
         try:
             with (
                 patch("src.ws.play_poller.manager") as mock_manager,
@@ -40,7 +40,7 @@ class TestPollOnceExtra:
                 await _poll_once()
                 mock_manager.broadcast.assert_not_called()
         finally:
-            _watermarks.pop("gtest-empty", None)
+            _rooms.pop("gtest-empty", None)
 
 
 class TestPollOnceExplicitFactory:
@@ -52,7 +52,7 @@ class TestPollOnceExplicitFactory:
         async with session_factory() as sess:
             sess.add(Play(id=900, game_id="g-explicit", sequence_number=3, quarter=1))
             await sess.commit()
-        _watermarks["g-explicit"] = 0  # its first joiner's history was empty
+        _rooms["g-explicit"] = Room()  # its first joiner's history was empty
         try:
             with (
                 patch("src.ws.play_poller.manager") as mock_manager,
@@ -67,9 +67,9 @@ class TestPollOnceExplicitFactory:
                 assert gid == "g-explicit"
                 assert msg["type"] == "play"
                 assert msg["data"]["sequence_number"] == 3
-                assert _watermarks["g-explicit"] == 900  # the row id
+                assert list(_rooms["g-explicit"].sent) == [900]  # the row id
         finally:
-            _watermarks.pop("g-explicit", None)
+            _rooms.pop("g-explicit", None)
 
     async def test_none_factory_is_a_no_op(self):
         with patch("src.ws.play_poller.manager") as mock_manager:

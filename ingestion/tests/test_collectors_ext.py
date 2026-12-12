@@ -14,7 +14,7 @@ from src.collectors.scoreboard import ScoreboardCollector
 from src.http.espn import EspnHttp
 from src.resilience.circuit_breaker import CircuitOpenError
 
-BASE_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+BASE_URL = "https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba"
 
 
 @pytest.fixture

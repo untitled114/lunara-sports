@@ -1,5 +1,5 @@
 {
- "_source": "GET /teams/CLE/schedule as this API computes it after the Eastern-time fix, from Cleveland's 20 real game records (GET /games/{id}, fetched 2026-11-26 shortly after midnight ET), unedited values.",
+ "_source": "GET /teams/CLE/schedule as this API computes it, times in Eastern, from Cleveland's 20 real game records (GET /games/{id}, fetched 2026-11-26 shortly after midnight ET), unedited values.",
  "data": [
   {
    "game_id": "401909289",

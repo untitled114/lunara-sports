@@ -2,8 +2,8 @@
 
 Real case, 2026-11-10 11:30:39 EST: the API restarted for a release, clients reconnected to
 /ws/401909953 (CLE @ CHA, final the night before), and all 451 stored plays went out again as live
-"play" messages. A socket joins the game room before its history query sets the watermark, so a
-poll cycle in between saw the game with no watermark, started at 0 and walked the whole game, 50
+"play" messages. A socket joins the game room before its history query makes its room, so a
+poll cycle in between saw the game with no watermark (as it was then), started at 0 and walked the whole game, 50
 plays a cycle; the history's setdefault could not pull the watermark back.
 
 Fixtures: tests/fixtures/lunara_plays_401909953.json (every stored play for the game, 451
@@ -20,8 +20,11 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from sqlalchemy import select
 
 from src.db.models import Game, Play, Team
+from src.models.schemas import PlayResponse
+from src.services.play_service import get_plays
 from src.ws import play_poller
 from src.ws.play_poller import get_recent_plays, poll_once
 
@@ -66,10 +69,10 @@ async def captured_game(session_factory):
         session.add_all([_row(Team, t) for t in rows["teams"]])
         session.add_all([_row(Game, g) for g in rows["games"]])
         await session.commit()
-    play_poller._watermarks.pop(GAME_ID, None)
+    play_poller._rooms.pop(GAME_ID, None)
     with patch("src.ws.play_poller.get_session_factory", return_value=session_factory):
         yield session_factory
-    play_poller._watermarks.pop(GAME_ID, None)
+    play_poller._rooms.pop(GAME_ID, None)
 
 
 @pytest.fixture
@@ -88,7 +91,7 @@ def _broadcast_seqs(mock_manager):
 async def test_reconnect_after_restart_replays_nothing(captured_game, room):
     await _store(captured_game, PLAYS)
 
-    # The socket is in the room; its history query has not set the watermark yet.
+    # The socket is in the room; its history query has not made its room yet.
     for _ in range(10):  # 451 plays at 50 a cycle took 10 cycles to replay
         await poll_once(captured_game)
     assert _broadcast_seqs(room) == []
@@ -97,9 +100,7 @@ async def test_reconnect_after_restart_replays_nothing(captured_game, room):
     assert len(history) == 451
     await poll_once(captured_game)
     assert _broadcast_seqs(room) == []
-    assert play_poller._watermarks[GAME_ID] == max(
-        p["id"] for p in _load("lunara_plays_401909953.json")
-    )
+    assert play_poller._rooms[GAME_ID].sent.keys() == {p["id"] for p in PLAYS}
 
 
 async def test_plays_after_the_history_go_out_once_in_order(captured_game, room):
@@ -119,3 +120,15 @@ async def test_a_game_joined_before_its_first_play_still_streams(captured_game, 
     await _store(captured_game, PLAYS[:30])  # tip-off: the first plays arrive
     await poll_once(captured_game)
     assert _broadcast_seqs(room) == [p["sequence_number"] for p in PLAYS[:30]]
+
+
+async def test_every_play_says_when_it_last_changed(captured_game):
+    await _store(captured_game, PLAYS[:20])
+    history = await get_recent_plays(GAME_ID, limit=500)
+    async with captured_game() as session:
+        rows = {p.id: p.updated_at for p in (await session.scalars(select(Play))).all()}
+        listed = await get_plays(session, GAME_ID)
+    assert {p["id"]: p["updated_at"] for p in history} == {
+        i: at.isoformat() for i, at in rows.items()
+    }
+    assert {p.id: PlayResponse.model_validate(p).updated_at for p in listed} == rows

@@ -5,11 +5,11 @@ import { usePageMeta } from '@/hooks/usePageMeta';
 const sections = [
   {
     title: '1. Information Collected',
-    body: 'Lunara Sports does not require user accounts, registration, or login. We do not collect personal information such as names, email addresses, or passwords. The only data stored is your display preferences (favorite team, text size, glow, time zone) saved locally in your browser via localStorage.',
+    body: 'Lunara Sports does not require an account, and we never ask for your name or email. To count how many people use the site and which pages they open, your browser keeps a random number for this site that is not linked to you. With it we record the pages you open and when, whether you scrolled, clicked or typed on them (so we count people, not automated visits), your country, whether you use a phone or a computer, and the website that linked you here, if any. The country comes from Cloudflare, which delivers the site; we never store your IP address. Your display preferences (favorite team, text size, glow, time zone) stay in your browser.',
   },
   {
     title: '2. Cookies & Local Storage',
-    body: "We use browser localStorage to persist your preferences across sessions. This includes: favorite team selection, background glow strength, text size, reduced motion preference, refresh interval, and time zone. No tracking cookies are used. You can clear all stored data by clearing your browser's site data.",
+    body: "We use no cookies. Your browser's local storage keeps your display preferences and the random number above. Clearing this site's data in your browser removes both, and you get a new number on your next visit.",
   },
   {
     title: '3. Third-Party Services',
@@ -17,15 +17,15 @@ const sections = [
   },
   {
     title: '4. Analytics',
-    body: 'Lunara Sports runs no analytics or tracking of its own. Cloudflare, which delivers the site, adds Cloudflare Web Analytics: it uses no cookies and does not identify you, and it reports only totals, such as page views, how fast pages load, countries and browsers.',
+    body: 'We count visitors ourselves, as described in section 1. Each page record is deleted after 90 days, and the record of your random number 90 days after your last visit. We do not count browsers that send Global Privacy Control or Do Not Track. Cloudflare also adds Cloudflare Web Analytics: it uses no cookies and does not identify you, and it reports only totals, such as page views, how fast pages load, countries and browsers.',
   },
   {
     title: '5. Data Sharing',
-    body: 'We do not sell, trade, rent, or otherwise share any user data with third parties. Since we do not collect personal data, there is nothing to share. All preference data remains exclusively in your browser.',
+    body: 'We do not sell, trade, rent, or otherwise share any data with third parties. Visitor records are used only to see how many people use the site and which pages they open.',
   },
   {
     title: "6. Children's Privacy",
-    body: 'Lunara Sports is a general-audience informational service. We do not knowingly collect information from children under 13. Since no personal data is collected from any user, no special provisions for children\'s data are necessary.',
+    body: 'Lunara Sports is a general-audience informational service. We do not knowingly collect information from children under 13. The visitor records described above hold no names, contact details or IP addresses.',
   },
   {
     title: '7. Changes to This Policy',
@@ -49,7 +49,7 @@ export default function PrivacyPage() {
           </div>
           <div>
             <h1 className="t-title text-text-1">Privacy Policy</h1>
-            <p className="t-label text-text-3 mt-2">Last updated: February 19, 2026</p>
+            <p className="t-label text-text-3 mt-2">Last updated: November 26, 2026</p>
           </div>
         </div>
       </div>

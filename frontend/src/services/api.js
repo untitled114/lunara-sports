@@ -31,14 +31,6 @@ export async function fetchPlays(gameId, opts) {
   return res.json();
 }
 
-export async function fetchLeaderboard(season, limit = 25) {
-  const params = new URLSearchParams({ limit: String(limit) });
-  if (season) params.set("season", season);
-  const res = await fetch(`${API_URL}/leaderboard/?${params}`);
-  if (!res.ok) throw new Error("Failed to fetch leaderboard");
-  return res.json();
-}
-
 export async function fetchPredictions(userId) {
   const res = await fetch(`${API_URL}/predictions/${userId}`);
   if (!res.ok) throw new Error("Failed to fetch predictions");

@@ -55,6 +55,7 @@ class PlayResponse(BaseModel):
     scoring_play: bool | None = None
     score_value: int | None = None  # points the play scored
     created_at: datetime | None = None
+    updated_at: datetime | None = None  # when the play was last corrected
 
     model_config = {"from_attributes": True}
 

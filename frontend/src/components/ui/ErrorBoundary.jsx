@@ -111,13 +111,6 @@ class ErrorBoundary extends React.Component {
               </button>
             </div>
 
-            {/* Support Link */}
-            <p className="mt-6 t-small text-text-3">
-              If this problem persists,{' '}
-              <a href="mailto:support@playbyplay.app" className="text-accent hover:text-accent-hover">
-                contact support
-              </a>
-            </p>
           </div>
         </div>
       );

@@ -1,5 +1,5 @@
 {
-  "_source": "api/tests/fixtures/espn_standings_2027_preseason.json (ESPN's real 2026-27 preseason standings) run through the API's own parser, standings_service._parse and _label, at commit time: exactly what GET /standings returns for the current season once it is chosen. No value edited.",
+  "_source": "api/tests/fixtures/espn_standings_2027_preseason.json (ESPN's real 2026-27 preseason standings) run through the API's own parser, standings_service._parse and _label, on 2026-09-25: what GET /standings returned for the current season then. No value edited.",
   "data": {
     "eastern": [
       {

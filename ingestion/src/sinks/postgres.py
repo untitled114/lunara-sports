@@ -47,7 +47,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (id) DO UPDATE SET
     status = EXCLUDED.status, home_score = EXCLUDED.home_score,
     away_score = EXCLUDED.away_score, quarter = EXCLUDED.quarter,
-    clock = EXCLUDED.clock, venue = EXCLUDED.venue, updated_at = now()
+    clock = EXCLUDED.clock, venue = EXCLUDED.venue, start_time = EXCLUDED.start_time,
+    updated_at = now()
 """.strip()
 
 # One row per ESPN play id. ESPN renumbers plays mid-game and corrects them, so a play seen
@@ -63,7 +64,8 @@ ON CONFLICT (game_id, espn_play_id) DO UPDATE SET
     description = EXCLUDED.description, team = EXCLUDED.team,
     player_name = EXCLUDED.player_name, home_score = EXCLUDED.home_score,
     away_score = EXCLUDED.away_score, espn_order = EXCLUDED.espn_order,
-    scoring_play = EXCLUDED.scoring_play, score_value = EXCLUDED.score_value
+    scoring_play = EXCLUDED.scoring_play, score_value = EXCLUDED.score_value,
+    updated_at = now()
 WHERE (plays.sequence_number, plays.quarter, plays.clock, plays.event_type, plays.description,
        plays.team, plays.player_name, plays.home_score, plays.away_score, plays.espn_order,
        plays.scoring_play, plays.score_value)
@@ -71,6 +73,14 @@ WHERE (plays.sequence_number, plays.quarter, plays.clock, plays.event_type, play
       (EXCLUDED.sequence_number, EXCLUDED.quarter, EXCLUDED.clock, EXCLUDED.event_type,
        EXCLUDED.description, EXCLUDED.team, EXCLUDED.player_name, EXCLUDED.home_score,
        EXCLUDED.away_score, EXCLUDED.espn_order, EXCLUDED.scoring_play, EXCLUDED.score_value)
+""".strip()
+
+# A play ESPN took back, unless a reaction or comment points at it.
+RETRACT_PLAY_SQL = """
+DELETE FROM plays p
+WHERE p.game_id = $1 AND p.espn_play_id = $2
+  AND NOT EXISTS (SELECT 1 FROM reactions r WHERE r.play_id = p.id)
+  AND NOT EXISTS (SELECT 1 FROM comments c WHERE c.play_id = p.id)
 """.strip()
 
 
@@ -188,7 +198,7 @@ def _rowcount(status: str) -> int:
 
 
 class PostgresSink:
-    """Buffers events; flush() writes games then plays in one transaction.
+    """Buffers events; flush() writes games, plays and take-backs in one transaction.
 
     The sink is shared across concurrently-running collectors (scoreboard +
     every play-by-play poller), each of which may call ``produce()`` and
@@ -211,6 +221,9 @@ class PostgresSink:
       snapshot, and snapshot plays are put back ahead of anything newer so
       commit order is preserved on the next attempt. No event is ever lost to
       a transient failure, no matter how flushes overlap.
+    - Of a play produced and taken back, the last one said counts, in one
+      snapshot (take-backs are written after the plays, and producing a play
+      cancels its take-back) and across a requeue.
 
     A per-row integrity failure (unknown team/game FK, out-of-range value) is
     not transient - it's bad data - so it falls back to row-by-row and only
@@ -223,6 +236,7 @@ class PostgresSink:
         self._pool = pool
         self._games: dict[str, tuple] = {}
         self._plays: list[tuple] = []
+        self._retracted: dict[tuple[str, str], None] = {}  # (game id, ESPN play id)
         self._lock = asyncio.Lock()
         self._logged_skips: set[tuple[str, str]] = set()
         self._backlog_logged = False
@@ -234,13 +248,14 @@ class PostgresSink:
 
     @property
     def pending(self) -> int:
-        return len(self._games) + len(self._plays)
+        return len(self._games) + len(self._plays) + len(self._retracted)
 
     def produce(self, topic: str, key: str, value: dict) -> None:
         if topic == TOPIC_SCOREBOARD:
             self._games[value["game_id"]] = _game_row(value)  # latest state wins
         elif topic == TOPIC_PLAYS:
             self._plays.append(_play_row(value))
+            self._retracted.pop((value["game_id"], value["play_id"]), None)
         else:
             raise ValueError(f"unknown topic: {topic}")
         pending = self.pending
@@ -250,6 +265,10 @@ class PostgresSink:
                 logger.error("sink.pending_backlog", pending=pending)
         else:
             self._backlog_logged = False
+
+    def retract(self, game_id: str, play_ids: list[str]) -> None:
+        """Take back plays ESPN no longer has (by its ids); a reacted-to play stays."""
+        self._retracted |= dict.fromkeys((game_id, play_id) for play_id in play_ids)
 
     async def flush(self) -> None:
         """Write everything buffered - or return at once if a flush is in flight.
@@ -279,13 +298,15 @@ class PostgresSink:
         # lands in a fresh buffer, never in the snapshot we're about to send.
         games, self._games = self._games, {}
         plays, self._plays = self._plays, []
+        retracted, self._retracted = self._retracted, {}
         game_rows, play_rows = list(games.values()), list(plays)
         try:
             async with self._pool.acquire(timeout=5) as conn, conn.transaction():
                 await self._write(conn, UPSERT_GAME_SQL, game_rows)
                 await self._write(conn, UPSERT_PLAY_SQL, play_rows)
+                await self._write(conn, RETRACT_PLAY_SQL, list(retracted))
         except _TRANSIENT_ERRORS as exc:
-            self._requeue(games, plays)
+            self._requeue(games, plays, retracted)
             logger.warning(
                 "sink.flush_deferred",
                 error=str(exc),
@@ -295,7 +316,7 @@ class PostgresSink:
             )
             return False
         except Exception as exc:
-            self._requeue(games, plays)
+            self._requeue(games, plays, retracted)
             logger.error(
                 "sink.flush_failed",
                 error=type(exc).__name__,
@@ -307,7 +328,7 @@ class PostgresSink:
             # CancelledError (task cancellation at shutdown, asyncio.wait_for
             # timeout) is a BaseException, not an Exception - it must still
             # requeue the snapshot instead of silently dropping it.
-            self._requeue(games, plays)
+            self._requeue(games, plays, retracted)
             logger.warning(
                 "sink.flush_cancelled",
                 error_class=type(exc).__name__,
@@ -346,11 +367,16 @@ class PostgresSink:
         logger.info("sink.reconciled", game_id=game_id, **result)
         return result
 
-    def _requeue(self, games: dict[str, tuple], plays: list[tuple]) -> None:
+    def _requeue(
+        self, games: dict[str, tuple], plays: list[tuple], retracted: dict[tuple[str, str], None]
+    ) -> None:
         """Put a failed snapshot back, merged with anything produced meanwhile."""
         for key, row in games.items():
             self._games.setdefault(key, row)  # newer state (produced mid-flush) wins
-        self._plays[:0] = plays  # snapshot first - preserves commit order
+        produced = {row[:2] for row in self._plays}
+        # snapshot first - preserves commit order
+        self._plays[:0] = plays
+        self._retracted = {k: None for k in retracted if k not in produced} | self._retracted
 
     async def _write(self, conn, sql: str, rows: list[tuple]) -> None:
         if not rows:

@@ -1,0 +1,96 @@
+{
+ "_source": "GET /games/?game_date=2026-11-30, captured 2026-11-30 20:05 ET from the production API while WSH @ CHA was at halftime and DEN @ DET was live. Real, unedited.",
+ "data": [
+  {
+   "id": "401910061",
+   "home_team": "CHA",
+   "away_team": "WSH",
+   "home_score": 64,
+   "away_score": 48,
+   "status": "halftime",
+   "quarter": 2,
+   "clock": "0.0",
+   "start_time": "2026-12-01T00:00:00Z",
+   "venue": "Spectrum Center",
+   "updated_at": "2026-12-01T01:05:41.759885Z"
+  },
+  {
+   "id": "401910062",
+   "home_team": "DET",
+   "away_team": "DEN",
+   "home_score": 48,
+   "away_score": 40,
+   "status": "live",
+   "quarter": 2,
+   "clock": "2:42",
+   "start_time": "2026-12-01T00:00:00Z",
+   "venue": "Little Caesars Arena",
+   "updated_at": "2026-12-01T01:05:41.761887Z"
+  },
+  {
+   "id": "401910063",
+   "home_team": "BKN",
+   "away_team": "OKC",
+   "home_score": 38,
+   "away_score": 26,
+   "status": "live",
+   "quarter": 1,
+   "clock": "0.5",
+   "start_time": "2026-12-01T00:30:00Z",
+   "venue": "Barclays Center",
+   "updated_at": "2026-12-01T01:05:41.763517Z"
+  },
+  {
+   "id": "401910064",
+   "home_team": "HOU",
+   "away_team": "LAL",
+   "home_score": 24,
+   "away_score": 24,
+   "status": "live",
+   "quarter": 1,
+   "clock": "40.0",
+   "start_time": "2026-12-01T00:30:00Z",
+   "venue": "Toyota Center (Houston)",
+   "updated_at": "2026-12-01T01:05:41.764873Z"
+  },
+  {
+   "id": "401910065",
+   "home_team": "DAL",
+   "away_team": "BOS",
+   "home_score": 0,
+   "away_score": 0,
+   "status": "scheduled",
+   "quarter": null,
+   "clock": null,
+   "start_time": "2026-12-01T01:00:00Z",
+   "venue": "American Airlines Center",
+   "updated_at": "2026-12-01T01:05:41.766446Z"
+  },
+  {
+   "id": "401910066",
+   "home_team": "MIL",
+   "away_team": "SA",
+   "home_score": 0,
+   "away_score": 0,
+   "status": "scheduled",
+   "quarter": null,
+   "clock": null,
+   "start_time": "2026-12-01T01:00:00Z",
+   "venue": "Fiserv Forum",
+   "updated_at": "2026-12-01T01:05:41.767444Z"
+  },
+  {
+   "id": "401910067",
+   "home_team": "SAC",
+   "away_team": "NO",
+   "home_score": 0,
+   "away_score": 0,
+   "status": "scheduled",
+   "quarter": null,
+   "clock": null,
+   "start_time": "2026-12-01T03:00:00Z",
+   "venue": "Golden 1 Center",
+   "updated_at": "2026-12-01T01:05:41.768445Z"
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+[
+ {
+  "id": "401910064",
+  "home_team": "HOU",
+  "away_team": "LAL",
+  "home_score": 110,
+  "away_score": 105,
+  "status": "final",
+  "quarter": 4,
+  "clock": null,
+  "start_time": "2026-12-01T00:30:00Z",
+  "venue": "Toyota Center (Houston)",
+  "updated_at": "2026-12-01T16:00:07.952113Z"
+ },
+ {
+  "id": "401910065",
+  "home_team": "DAL",
+  "away_team": "BOS",
+  "home_score": 101,
+  "away_score": 125,
+  "status": "final",
+  "quarter": 4,
+  "clock": null,
+  "start_time": "2026-12-01T01:00:00Z",
+  "venue": "American Airlines Center",
+  "updated_at": "2026-12-01T16:00:07.952113Z"
+ }
+]

@@ -8,10 +8,10 @@ import { useTheme } from '@/context/ThemeContext';
 import { BRANDING_IMAGES } from '@/constants/branding';
 import { TopBar } from './TopBar';
 import { MenuPanel } from './MenuPanel';
+import { useVisitCounter } from '@/hooks/useVisitCounter';
 
 // The page grain sits on top of the arena backdrop at a fixed, faint opacity. The
-// "Background glow" setting (arenaIntensity, 0..1) drives the glow washes instead, as it
-// did before the redesign.
+// "Background glow" setting (arenaIntensity, 0..1) drives the glow washes instead.
 const GRAIN_OPACITY = 0.05;
 // The glow washes' opacity is the setting times this cap: base drew them at the raw setting
 // (0.4 by default), which put the brightest backdrop spots near luminance 0.058, too bright
@@ -26,6 +26,8 @@ const AppLayout = () => {
   const location = useLocation();
   const { accentColors, arenaIntensity } = useTheme();
   const [activeAlert] = useState(null);
+  // Counts people and the pages they open (see the Privacy page).
+  useVisitCounter();
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);

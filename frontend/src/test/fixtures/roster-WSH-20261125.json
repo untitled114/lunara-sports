@@ -1,5 +1,5 @@
 {
- "_source": "GET /teams/WSH/roster as this API computes it (after the experience fix) from ESPN's real /teams/27/roster, recorded 2026-11-25 (api/tests/fixtures/espn_roster_27_20261125.json), unedited values.",
+ "_source": "GET /teams/WSH/roster as this API computes it, experience included, from ESPN's real /teams/27/roster, recorded 2026-11-25 (api/tests/fixtures/espn_roster_27_20261125.json), unedited values.",
  "data": [
   {
    "id": "4278129",

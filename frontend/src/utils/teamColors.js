@@ -67,6 +67,32 @@ export const teamWash = (abbrev) => {
   return { color: team.primary, strength: `${Math.round(alpha * 100)}%` };
 };
 
+// The live feed's baskets carry their team's color on the left. A team whose main color is too
+// dark to show on the feed's card (a near black or a deep navy) uses its second color. Either way
+// the wash is capped as in teamWash, so the text on it keeps its contrast.
+const FEED_MIN_CONTRAST = 1.1;
+const FEED_CARD = '#19191C';
+
+const washOf = (hex, base) => {
+  const top = hexRgb(hex);
+  const under = hexRgb(base);
+  let alpha = WASH_MAX_ALPHA;
+  while (alpha > 0 && luminance(mixRgb(top, under, alpha)) > WASH_MAX_LUMINANCE) {
+    alpha = Math.round((alpha - 0.01) * 100) / 100;
+  }
+  const mixed = mixRgb(top, under, alpha);
+  const [hi, lo] = [luminance(mixed), luminance(under)].sort((x, y) => y - x);
+  return { color: hex, strength: `${Math.round(alpha * 100)}%`, contrast: (hi + 0.05) / (lo + 0.05) };
+};
+
+export const feedWash = (abbrev) => {
+  const team = TEAM_COLORS[abbrev];
+  if (!team) return null;
+  const main = washOf(team.primary, FEED_CARD);
+  const wash = main.contrast >= FEED_MIN_CONTRAST ? main : washOf(team.secondary, FEED_CARD);
+  return { '--wash': wash.color, '--wash-strength': wash.strength };
+};
+
 export const getLogoUrl = (abbrev) => {
   const map = {
     'WSH': 'was',

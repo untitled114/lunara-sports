@@ -155,7 +155,7 @@ describe('one link per row, headshot or logo included', () => {
     for (const img of shots) expect(linkAround(img)?.getAttribute('href')).toMatch(/^\/player\/\d+$/)
   })
 
-  it('Feed: names are dotted-underline links; both players in a substitution are links', () => {
+  it('Feed: names are links, dotted-underlined inside a sentence and plain on their own line; both players in a substitution are links', () => {
     const sub = PLAYS.data.find((p) => p.description === 'Bobby Portis enters the game for Bam Adebayo')
     const basket = PLAYS.data.find((p) => p.description === 'Giannis Antetokounmpo makes driving layup (Davion Mitchell assists)')
     open('/', '/', (
@@ -163,7 +163,8 @@ describe('one link per row, headshot or logo included', () => {
     ))
     const giannis = screen.getByRole('link', { name: /Antetokounmpo/ })
     expect(giannis).toHaveAttribute('href', '/player/3032977')
-    expect(giannis).toHaveClass('decoration-dotted')
+    expect(giannis).not.toHaveClass('decoration-dotted') // a basket's name is on its own line
+    expect(screen.getByRole('link', { name: /Portis/ })).toHaveClass('decoration-dotted')
     expect(screen.getByRole('link', { name: /Portis/ })).toHaveAttribute('href', '/player/3064482')
     expect(screen.getByRole('link', { name: /Adebayo/ })).toHaveAttribute('href', '/player/4066261')
   })

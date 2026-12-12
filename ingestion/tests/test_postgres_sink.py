@@ -188,6 +188,8 @@ async def test_upsert_game_sql_updates_live_fields_and_timestamp():
     assert "ON CONFLICT (id) DO UPDATE" in UPSERT_GAME_SQL
     for col in ("status", "home_score", "away_score", "quarter", "clock", "venue", "updated_at"):
         assert col in UPSERT_GAME_SQL
+    # ESPN moves games: an existing game takes the new start time.
+    assert "start_time = EXCLUDED.start_time" in UPSERT_GAME_SQL
 
 
 async def test_play_upsert_is_keyed_on_the_espn_play_id():
@@ -303,9 +305,9 @@ async def test_flush_before_connect_raises():
 async def test_postgres_sink_satisfies_the_event_sink_protocol_shape():
     # EventSink (sinks/base.py) is the structural contract collectors code
     # against; PostgresSink must provide the same member shape.
-    assert {"produce", "flush", "close"} <= set(dir(EventSink))
+    assert {"produce", "retract", "flush", "close"} <= set(dir(EventSink))
     sink = PostgresSink("postgresql://x", pool=FakePool(FakeConn()))
-    assert all(hasattr(sink, m) for m in ("produce", "flush", "close"))
+    assert all(hasattr(sink, m) for m in ("produce", "retract", "flush", "close"))
 
 
 # --- Transient-error classes and the row-by-row fallback's per-row

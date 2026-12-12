@@ -41,7 +41,7 @@ import REAL_DET from '@/test/fixtures/team-DET.json'
 import REAL_DET_ROSTER from '@/test/fixtures/roster-DET.json'
 import REAL_CHI from '@/test/fixtures/team-CHI.json'
 import REAL_CHI_ROSTER from '@/test/fixtures/roster-CHI.json'
-// Washington's real roster as the API returns it after the experience fix (see _source).
+// Washington's real roster as the API returns it, with each player's experience (see _source).
 import WSH_ROSTER from '@/test/fixtures/roster-WSH-20261125.json'
 // Cleveland's real games through the Eastern-time schedule code (see _source).
 import CLE_SCHEDULE from '@/test/fixtures/schedule-CLE-20261126.json'
@@ -185,6 +185,9 @@ describe('TeamDetailPage', () => {
   })
 
   it('Schedule: the next five games soonest first, with the Eastern day and tip time', async () => {
+    // Noon ET on Thu Nov 26, the day the schedule was read.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-26T17:00:00Z'))
     mockTeam(REAL_CLE.data, REAL_CLE_ROSTER.data)
     fetchTeamSchedule.mockResolvedValue(CLE_SCHEDULE.data)
     renderTeamDetail('CLE')

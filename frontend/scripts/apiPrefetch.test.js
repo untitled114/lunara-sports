@@ -28,12 +28,12 @@ describe('the API address comes from the build', () => {
     expect(apiPrefetch({ VITE_API_URL: '/api' }).transformIndexHtml()).toEqual([])
   })
 
-  it('no core source file names the API or admin host', () => {
+  it('no core source file names a lunara-app.com host other than www', () => {
     const files = [join(ROOT, 'index.html'), ...walk(join(ROOT, 'src'))].filter(
       (f) => !f.includes(`${join(ROOT, 'src', 'addons')}/`),
     )
     const named = files
-      .filter((f) => /(?:api|admin)\.lunara-app\.com/.test(readFileSync(f, 'utf8')))
+      .filter((f) => /\b(?!www\.)[a-z0-9-]+\.lunara-app\.com/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(ROOT.length + 1))
     expect(named).toEqual([])
   })

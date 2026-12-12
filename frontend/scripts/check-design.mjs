@@ -22,12 +22,14 @@ const EFFECT_OK = [
 // Heavy weight, italic and gradients are allowed only inside these CSS rule
 // blocks of these files, never in the rest of the file or anywhere else. `.display-wordmark`
 // is the LUNARA SPORTS wordmark (landing hero + top bar); `.team-wash` is the game header's
-// per-side team-color wash, whose colors arrive as --wash-away/--wash-home from
+// per-side team-color wash, whose colors arrive as --wash-away/--wash-home (and `.feed-wash` the
+// live feed's basket wash, --wash) from
 // utils/teamColors.js. A block runs from its `selector {` line to the next `}` line.
 export const SCOPED_OK = {
   'src/styles/tokens.css': {
     '.display-wordmark': ['heavy', 'italic', 'effect'],
     '.team-wash': ['effect'],
+    '.feed-wash': ['effect'],
   },
 }
 // rgb()/rgba()/hsl()/hsla() literals: only the token file gets to define raw

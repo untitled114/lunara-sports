@@ -120,7 +120,7 @@ export default function LandingPage() {
         <div className="relative z-10 flex flex-col items-center gap-8">
           <LiveNowBadge />
 
-          {/* The display wordmark, as large as the pre-redesign hero. */}
+          {/* The display wordmark, at hero size. */}
           <h1 className="display-wordmark text-5xl sm:text-6xl md:text-[10rem]">
             <span className="block">Lunara</span>{' '}
             <span className="block">Sports</span>

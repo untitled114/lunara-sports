@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import date, datetime
 
 import httpx
@@ -10,26 +11,31 @@ import structlog
 
 from ..db.redis import get_redis
 from ..eastern import ET
+from .espn_http import EspnHttp, build_espn_http
 
 logger = structlog.get_logger(__name__)
 
-BASE_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+# ESPN's site API. site.web.api.espn.com serves the same data as site.api.espn.com (2026-12-07: of
+# ten paths, eight answered identical bytes, two equal content).
+ESPN = "https://site.web.api.espn.com"
+BASE_URL = f"{ESPN}/apis/site/v2/sports/basketball/nba"
 
 # Cache TTLs (seconds)
 STANDINGS_TTL = 1800  # 30 min
 ROSTER_TTL = 86400  # 24 hr
 LEADERS_TTL = 3600  # 1 hr
-SUMMARY_TTL = 300  # 5 min
+SUMMARY_TTL = 300  # 5 min - a finished game's
+LIVE_SUMMARY_TTL = 10  # 10s: ESPN renews a game's summary every 10 seconds
 SCOREBOARD_TTL = 8  # 8s: live scores stay at most this old
 CALENDAR_TTL = 21600  # 6 hr - the season schedule barely changes intra-day
 
-_client: httpx.AsyncClient | None = None
+_client: EspnHttp | None = None
 
 
 def init_espn_client() -> None:
     global _client
-    _client = httpx.AsyncClient(timeout=15.0, follow_redirects=True)
-    logger.info("espn_client.initialized")
+    _client = build_espn_http()
+    logger.info("espn_client.initialized", client=type(_client).__name__)
 
 
 async def close_espn_client() -> None:
@@ -40,14 +46,18 @@ async def close_espn_client() -> None:
         logger.info("espn_client.closed")
 
 
-def _get_client() -> httpx.AsyncClient:
+def _get_client() -> EspnHttp:
     if _client is None:
         raise RuntimeError("ESPN client not initialized - call init_espn_client() in lifespan")
     return _client
 
 
+# How long a response is kept: seconds, or a function of the response.
+Ttl = int | Callable[[dict], int]
+
+
 async def _cached_get(
-    cache_key: str, url: str, ttl: int, params: dict | None = None
+    cache_key: str, url: str, ttl: Ttl, params: dict | None = None
 ) -> dict | list | None:
     """Fetch from Redis cache or ESPN API with automatic caching."""
     r = get_redis()
@@ -59,7 +69,7 @@ async def _cached_get(
 
 
 async def _fetch_and_cache(
-    cache_key: str, url: str, ttl: int, params: dict | None = None
+    cache_key: str, url: str, ttl: Ttl, params: dict | None = None
 ) -> dict | list | None:
     """Fetch from the ESPN API and refresh the cache entry."""
     client = _get_client()
@@ -67,7 +77,8 @@ async def _fetch_and_cache(
         resp = await client.get(url, params=params)
         resp.raise_for_status()
         data = resp.json()
-        await get_redis().set(cache_key, json.dumps(data), ex=ttl)
+        seconds = ttl(data) if callable(ttl) else ttl
+        await get_redis().set(cache_key, json.dumps(data), ex=seconds)
         logger.debug("espn.fetched", url=url, status=resp.status_code)
         return data
     except httpx.HTTPError as e:
@@ -77,7 +88,7 @@ async def _fetch_and_cache(
 
 async def get_standings(season: int | None = None) -> dict | None:
     """Fetch NBA standings from ESPN (/apis/v2/). `season` is ESPN's end-year (2026 = 2025-26)."""
-    url = "https://site.api.espn.com/apis/v2/sports/basketball/nba/standings"
+    url = f"{ESPN}/apis/v2/sports/basketball/nba/standings"
     key = "espn:standings"
     if season is not None:
         url += f"?season={season}"
@@ -90,7 +101,7 @@ async def get_roster(espn_id: int) -> dict | None:
     which the team endpoint's ``enable=roster`` list leaves out."""
     return await _cached_get(
         f"espn:roster:v2:{espn_id}",
-        f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{espn_id}/roster",
+        f"{BASE_URL}/teams/{espn_id}/roster",
         ROSTER_TTL,
     )
 
@@ -99,15 +110,13 @@ async def get_team_roster(espn_id: int) -> dict | None:
     """Fetch team roster from ESPN by team ID."""
     return await _cached_get(
         f"espn:roster:{espn_id}",
-        f"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{espn_id}",
+        f"{BASE_URL}/teams/{espn_id}",
         ROSTER_TTL,
         params={"enable": "roster"},
     )
 
 
-BYATHLETE_URL = (
-    "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/byathlete"
-)
+BYATHLETE_URL = f"{ESPN}/apis/common/v3/sports/basketball/nba/statistics/byathlete"
 
 
 async def get_qualified_leaders(season: int, sort: str, limit: int) -> dict | None:
@@ -188,12 +197,19 @@ async def get_team_stats(season: int) -> dict | None:
     )
 
 
+def _summary_ttl(summary: dict) -> int:
+    """Minutes for a finished game's summary; until then it changes every few seconds."""
+    competitions = summary.get("header", {}).get("competitions") or [{}]
+    state = competitions[0].get("status", {}).get("type", {}).get("state")
+    return SUMMARY_TTL if state == "post" else LIVE_SUMMARY_TTL
+
+
 async def get_game_summary(event_id: str) -> dict | None:
     """Fetch game summary (box score) from ESPN."""
     return await _cached_get(
         f"espn:summary:{event_id}",
         f"{BASE_URL}/summary",
-        SUMMARY_TTL,
+        _summary_ttl,
         params={"event": event_id},
     )
 
@@ -201,13 +217,12 @@ async def get_game_summary(event_id: str) -> dict | None:
 async def get_game_summary_fresh(event_id: str) -> dict | None:
     """Game summary straight from ESPN, refreshing the cached copy.
 
-    For final numbers: the cached summary can be up to SUMMARY_TTL old, older than a game's last
-    plays.
+    For final numbers: the cached summary can be older than a game's last plays.
     """
     return await _fetch_and_cache(
         f"espn:summary:{event_id}",
         f"{BASE_URL}/summary",
-        SUMMARY_TTL,
+        _summary_ttl,
         params={"event": event_id},
     )
 
@@ -215,7 +230,7 @@ async def get_game_summary_fresh(event_id: str) -> dict | None:
 ATHLETE_STATS_TTL = 3600  # 1 hr
 ATHLETE_INFO_TTL = 86400  # 24 hr
 
-COMMON_V3 = "https://site.api.espn.com/apis/common/v3/sports/basketball/nba"
+COMMON_V3 = f"{ESPN}/apis/common/v3/sports/basketball/nba"
 
 
 async def get_athlete_stats(espn_id: str) -> dict | None:

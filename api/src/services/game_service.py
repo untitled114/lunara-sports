@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, time, timedelta, timezone
 
 import structlog
@@ -10,13 +11,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from ..db.models import Game
+from ..db.models import Game, Team
 from ..db.redis import (
     cache_game_list,
     cache_game_state,
     get_cached_game_list,
     get_cached_game_state,
 )
+from ..db.session import get_session_factory
 from ..eastern import ET, eastern_day_window, eastern_today
 from . import espn_client
 from .team_mapping import from_espn_abbrev
@@ -134,6 +136,10 @@ async def _fetch_and_upsert_espn(session: AsyncSession, target: date) -> list[di
     if not events:
         return []
 
+    # Only games between two known teams are stored: ESPN lists placeholders ("TBD @ TBD")
+    # before a tournament round is set, and one failed insert would void the whole day.
+    known = set((await session.execute(select(Team.abbrev))).scalars())
+
     rows = []
     for event in events:
         try:
@@ -156,7 +162,7 @@ async def _fetch_and_upsert_espn(session: AsyncSession, target: date) -> list[di
                     away_team = abbrev
                     away_score = score
 
-            if not home_team or not away_team:
+            if home_team not in known or away_team not in known:
                 continue
 
             # Parse status
@@ -213,6 +219,8 @@ async def _fetch_and_upsert_espn(session: AsyncSession, target: date) -> list[di
                         "quarter": quarter,
                         "clock": clock,
                         "venue": venue,
+                        # ESPN moves games; the stored time follows.
+                        "start_time": start_time,
                     },
                 )
             )
@@ -264,3 +272,29 @@ def _game_to_dict(game: Game) -> dict:
     if hasattr(game, "away_team_ref") and game.away_team_ref:
         d["away_team_full"] = game.away_team_ref.name
     return d
+
+
+SCHEDULE_DAYS = 8  # today and the next seven
+SCHEDULE_REFRESH_SECONDS = 3600
+
+
+async def refresh_schedule(session_factory, today: date, days: int = SCHEDULE_DAYS) -> int:
+    """Re-read today and the coming days from ESPN, so a game ESPN moved or added is right
+    before its day (a stored future day is otherwise never re-read). The games stored."""
+    stored = 0
+    for offset in range(days):
+        async with session_factory() as session:
+            stored += len(await _fetch_and_upsert_espn(session, today + timedelta(days=offset)))
+    return stored
+
+
+async def run_schedule_refresh() -> None:
+    """At startup and then every hour, refresh the coming week's games. A failure is logged and
+    the next hour tries again."""
+    while True:
+        try:
+            stored = await refresh_schedule(get_session_factory(), eastern_today())
+            logger.info("games.schedule_refreshed", games=stored)
+        except Exception as e:
+            logger.warning("games.schedule_refresh_failed", error=str(e))
+        await asyncio.sleep(SCHEDULE_REFRESH_SECONDS)

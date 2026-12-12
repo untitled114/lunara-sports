@@ -29,7 +29,7 @@ function probe() {
   return seen
 }
 
-describe('ThemeContext after the redesign (no sounds and no arena flash)', () => {
+describe('ThemeContext (no sounds and no arena flash)', () => {
   beforeEach(() => localStorage.clear())
 
   it('offers no sound and no arena-flash controls', () => {

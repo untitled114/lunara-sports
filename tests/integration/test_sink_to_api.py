@@ -64,15 +64,15 @@ def ws(monkeypatch):
     async def capture(game_id, message):
         sent.append((game_id, message))
 
-    watermarks: dict[str, int] = {}
-    monkeypatch.setattr(play_poller, "_watermarks", watermarks)
+    rooms: dict[str, play_poller.Room] = {}
+    monkeypatch.setattr(play_poller, "_rooms", rooms)
 
     class Joined(list):
         """Clients joining a game: the first one's history was empty (joined before its
-        plays), so its watermark starts at 0, as get_recent_plays sets it."""
+        plays), so its room starts empty, as get_recent_plays makes it."""
 
         def append(self, game_id):
-            watermarks.setdefault(game_id, 0)
+            rooms.setdefault(game_id, play_poller.Room())
             super().append(game_id)
 
         def extend(self, game_ids):
@@ -113,7 +113,7 @@ async def test_play_flows_to_websocket(db, sink, session_factory, ws):
     assert msg["data"]["event_type"] == long_type
     assert msg["data"]["created_at"] is not None
 
-    # the watermark holds: a second cycle with nothing new sends nothing
+    # it was sent: a second cycle with nothing new sends nothing
     await play_poller.poll_once(session_factory)
     assert len(sent) == 1
 

@@ -194,3 +194,45 @@ def test_module_guard_runs_main():
     (coro,) = mock_run.call_args.args
     assert coro.cr_code.co_name == "main"
     coro.close()
+
+
+# The health check fails when ESPN has been silent.
+
+
+def test_healthy_while_espn_answers():
+    from src import __main__ as m
+
+    assert m.health_answer(m._espn_answered_at + m.ESPN_SILENT_SECONDS) == (
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK"
+    )
+
+
+def test_unhealthy_after_five_silent_minutes_and_says_how_long():
+    from src import __main__ as m
+
+    assert m.ESPN_SILENT_SECONDS == 300
+    answer = m.health_answer(m._espn_answered_at + 301.4)
+    assert answer.startswith(b"HTTP/1.1 503 Service Unavailable\r\n")
+    assert answer.endswith(b"\r\n\r\nESPN silent for 301 s")
+    assert b"Content-Length: 21\r\n" in answer
+
+
+def test_an_answer_from_espn_makes_it_healthy_again(monkeypatch):
+    from src import __main__ as m
+
+    clock = [1000.0]
+    monkeypatch.setattr(m.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(m, "_espn_answered_at", 0.0)
+    assert m.health_answer().startswith(b"HTTP/1.1 503")
+    m.espn_answered()
+    clock[0] += 10
+    assert m.health_answer().startswith(b"HTTP/1.1 200")
+
+
+@pytest.mark.asyncio
+async def test_the_scoreboard_loop_notes_each_answer_and_only_answers():
+    from tests.test_push_wiring import _loops
+
+    with patch("src.__main__.espn_answered") as answered:
+        await _loops(None, games=[None, [{"game_id": "g1", "status": "final"}]])
+    assert answered.call_count == 1

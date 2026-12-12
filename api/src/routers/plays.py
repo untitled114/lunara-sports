@@ -30,7 +30,7 @@ async def list_plays(
 
     ``after_order`` returns the plays after a position in ESPN's list. A play ESPN inserts
     late takes a position before the cursor, so a poller can miss it; the WebSocket feed
-    (one row id at a time) delivers every new play. ``after_sequence`` serves rows written
+    (what changed in the stored plays) delivers every new play. ``after_sequence`` serves rows written
     before plays had an ESPN position.
     """
     return await get_plays(

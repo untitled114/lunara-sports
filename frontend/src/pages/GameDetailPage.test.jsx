@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within, act, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import GameDetailPage, { tipOffLabel, teamNameLine, tipOffPollDelay, PRE_TIP_WINDOW_MS } from './GameDetailPage'
 import { LiveFeed, feedEmptyText } from '@/components/sport/LiveFeed'
 import { boxScoreEmptyText, onCourtLabel, FullBoxScore, teamMinutes } from '@/components/sport/BoxScore'
@@ -28,6 +28,12 @@ import REAL_ESPN_PLAYS from '@/test/fixtures/plays-401811037-espn.json'
 import REAL_SCHEDULED_GAME from '../../e2e/fixtures/api/games_401902644.json'
 // The real GET /standings capture (2025-26 final, is_previous_season true).
 import REAL_STANDINGS from '../../e2e/fixtures/api/standings.json'
+// A real live game (SA @ POR, 4th 3:41), captured 2026-11-26 00:30 ET while it was played.
+import GAMES_LIVE from '@/test/fixtures/games-20261125-live.json'
+// One real game before tip-off, in the first quarter and in the third: WSH @ CHA, 2026-11-30.
+import PRE_GAME from '@/test/fixtures/game-401910061-pre.json'
+import Q1_GAME from '@/test/fixtures/game-401910061-q1.json'
+import Q3_GAME from '@/test/fixtures/game-401910061-q3.json'
 
 // The mocked hook must return stable function references across re-renders -
 // GameDetailPage's data-loading effect depends on `setArenaTheme`, so a fresh
@@ -108,16 +114,12 @@ describe('GameDetailPage', () => {
     const header = within(card)
     expect(header.getByText('107')).toHaveClass('t-score-display', 'tnum')
     expect(header.getByText('127')).toHaveClass('t-score-display', 'tnum')
-    // none of the pre-redesign invented header strings
+    // no status words the game's data does not back
     expect(card.textContent).not.toMatch(/SIGNAL|NODE|SECTOR|SYNC|REFEREES|VERIFIED|COMMENCING/i)
   })
 
   it('shows a live badge for the current quarter of a live game', async () => {
-    // Rendering-state fixture: the real fixture game is "final" (no live game exists in
-    // the live API right now - verified), so this overrides only the status/quarter/clock
-    // fields to exercise the live-badge branch. Team identity, scores and venue stay the
-    // real fixture's values.
-    api.fetchGame.mockResolvedValue({ ...REAL_GAME, status: 'live', quarter: 3, clock: '7:41' })
+    api.fetchGame.mockResolvedValue(Q3_GAME.data)
     renderPage()
     const header = within(await screen.findByTestId('scoreboard-header'))
     const badge = header.getByText('Q3')
@@ -301,15 +303,14 @@ describe('scheduled game flips to live without a reload', () => {
   })
 
   it('polls once tip-off is near, then shows the live state and opens the live feed', async () => {
-    // 40 minutes before the real MIA @ TOR tip-off (2026-10-03T23:00:00Z).
+    // 40 minutes before WSH @ CHA's real tip-off (2026-12-01T00:00:00Z). The page first
+    // loads the game as it was before tip, the poll answers it as it was in the first
+    // quarter (11:55).
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    vi.setSystemTime(new Date('2026-10-03T22:20:00Z'))
-    // The page first loads the real scheduled capture. The poll's answer is a
-    // rendering state: a real completed game (401811037) with only status/quarter/clock
-    // overridden, since no live capture exists yet.
+    vi.setSystemTime(new Date('2026-11-30T23:20:00Z'))
     api.fetchGame
-      .mockResolvedValueOnce(REAL_SCHEDULED_GAME)
-      .mockResolvedValue({ ...REAL_GAME, status: 'live', quarter: 1, clock: '11:40' })
+      .mockResolvedValueOnce(PRE_GAME.data)
+      .mockResolvedValue(Q1_GAME.data)
     renderPage()
     await screen.findByTestId('tip-off')
     expect(api.fetchGame).toHaveBeenCalledTimes(1)
@@ -366,13 +367,10 @@ describe('LiveFeed play card', () => {
     // both the OKC and DEN plays).
     const teamLogos = document.querySelectorAll('img[src*="teamlogos/nba"]')
     expect(teamLogos.length).toBeGreaterThan(0)
-    // Score after each real play - read the score-row spans directly (not RTL's getByText,
-    // since "4" legitimately repeats: Strawther's play is 4-4, Wiggins' is 2-4).
-    const scoreTexts = Array.from(document.querySelectorAll('.tnum.font-semibold')).map(
-      (el) => el.textContent
-    )
-    expect(scoreTexts).toContain('2') // Wiggins' home score after his three (2-4, real)
-    expect(scoreTexts.filter((t) => t === '4').length).toBeGreaterThanOrEqual(2) // both plays' "4"s
+    // The score after each real play, away-home, as ESPN has it.
+    for (const p of PLAYS_NEWEST_FIRST) {
+      expect(screen.getByText(`${p.away_score}-${p.home_score}`)).toBeInTheDocument()
+    }
   })
 
   it('shows the real assist on the assisted play', () => {
@@ -497,5 +495,56 @@ describe('status-dependent copy', () => {
     // 03:30Z on Oct 4 is still Oct 3 in ET (11:30 PM EDT).
     expect(tipOffLabel('2026-10-04T03:30:00Z', fmt)).toBe('Sat, Oct 3 · 7:00 PM')
     expect(tipOffLabel(null, fmt)).toBe('TBD')
+  })
+})
+
+describe('moving from one game to another', () => {
+  class SilentSocket {
+    send() {}
+    close() {}
+  }
+  const LIVE_GAME = GAMES_LIVE.data.find((g) => g.status === 'live')
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal('WebSocket', SilentSocket)
+    api.fetchStandings.mockResolvedValue(REAL_STANDINGS)
+    api.fetchBoxScore.mockResolvedValue(null)
+    api.fetchPlays.mockResolvedValue([])
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it("a refresh of the game before that answers late does not replace the game on screen", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let answerLate
+    let livePageLoads = 0
+    api.fetchGame.mockImplementation((id) => {
+      if (id !== LIVE_GAME.id) return Promise.resolve(REAL_GAME)
+      livePageLoads += 1
+      return livePageLoads === 1 ? Promise.resolve(LIVE_GAME) : new Promise((resolve) => { answerLate = () => resolve(LIVE_GAME) })
+    })
+    render(
+      <MemoryRouter initialEntries={[`/game/${LIVE_GAME.id}`]}>
+        <Link to={`/game/${REAL_GAME.id}`}>other game</Link>
+        <Routes>
+          <Route path="/game/:id" element={<GameDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+    await screen.findByRole('heading', { name: new RegExp(`^${LIVE_GAME.away_team} vs ${LIVE_GAME.home_team}`) })
+    // The heading is drawn just before its effects start the 15s refresh: let them, then wait.
+    await act(async () => {})
+    await act(async () => vi.advanceTimersByTime(15 * 1000))
+    expect(answerLate).toBeTypeOf('function')
+
+    await act(async () => screen.getByText('other game').click())
+    const title = new RegExp(`^${REAL_GAME.away_team} vs ${REAL_GAME.home_team}`)
+    await screen.findByRole('heading', { name: title })
+    await act(async () => answerLate())
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
+    expect(within(screen.getByTestId('scoreboard-header')).queryByText(LIVE_GAME.away_team)).toBeNull()
   })
 })

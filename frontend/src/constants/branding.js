@@ -1,6 +1,4 @@
-// Site art. Every image here shows only the NBA and MLB marks. Some of the originals they
-// were cropped from also show the NFL logo, which the site does not use; those originals are
-// kept out of the served files.
+// Site art. Every image here shows only the NBA and MLB marks.
 export const BRANDING_IMAGES = {
   logos: {
     nba: '/branding/nba-logo.webp',

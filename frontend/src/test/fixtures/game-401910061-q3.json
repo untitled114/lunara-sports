@@ -1,0 +1,16 @@
+{
+ "_source": "GET /games/401910061, captured 2026-11-30 20:21 ET from the production API while WSH @ CHA was in the third quarter (11:57). Real, unedited.",
+ "data": {
+  "id": "401910061",
+  "home_team": "CHA",
+  "away_team": "WSH",
+  "home_score": 64,
+  "away_score": 48,
+  "status": "live",
+  "quarter": 3,
+  "clock": "11:57",
+  "start_time": "2026-12-01T00:00:00Z",
+  "venue": "Spectrum Center",
+  "updated_at": "2026-12-01T01:21:04.208186Z"
+ }
+}

@@ -142,6 +142,36 @@ async def test_reconcile_makes_the_stored_game_match_espn(conn):
     assert _points_by_player(ordered) == _box_score_points()
 
 
+async def test_a_row_without_an_espn_id_is_never_taken_back(conn):
+    await _seed_the_stored_night(conn)
+    before = await conn.fetchval("SELECT count(*) FROM plays WHERE game_id = $1", GAME_ID)
+    sink = PostgresSink(DSN)
+    await sink.connect()
+    try:
+        sink.retract(GAME_ID, [p["play_id"] for p in _espn_plays()])
+        await sink.flush()
+    finally:
+        await sink.close()
+    assert before == 451
+    assert await conn.fetchval("SELECT count(*) FROM plays WHERE game_id = $1", GAME_ID) == before
+
+
+async def test_a_row_that_got_its_espn_id_has_changed_and_a_second_reconcile_changes_none(conn):
+    await _seed_the_stored_night(conn)
+    seeded = await conn.fetchval("SELECT max(updated_at) FROM plays")
+    sink = PostgresSink(DSN)
+    await sink.connect()
+    try:
+        await sink.reconcile(GAME_ID, _espn_plays())
+        stamps = await conn.fetch("SELECT id, updated_at FROM plays WHERE espn_play_id IS NOT NULL")
+        await sink.reconcile(GAME_ID, _espn_plays())
+    finally:
+        await sink.close()
+    assert len(stamps) == 453 and all(r["updated_at"] > seeded for r in stamps)
+    again = await conn.fetch("SELECT id, updated_at FROM plays WHERE espn_play_id IS NOT NULL")
+    assert sorted(again) == sorted(stamps)
+
+
 async def test_reconcile_twice_changes_nothing_the_second_time(conn):
     await _seed_the_stored_night(conn)
     espn = _espn_plays()

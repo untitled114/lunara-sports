@@ -1,0 +1,47 @@
+# The checks CI runs (.github/workflows/ci.yml), on each commit: `pip install pre-commit`, then
+# `pre-commit install`. The Python hooks use the pinned environments scripts/check.sh builds.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      # The e2e fixtures are byte-for-byte captures of real responses: never rewrite them.
+      - id: trailing-whitespace
+        exclude: ^frontend/e2e/fixtures/
+      - id: end-of-file-fixer
+        exclude: ^frontend/e2e/fixtures/
+      - id: check-yaml
+      - id: check-added-large-files
+        args: ['--maxkb=500']
+      - id: check-merge-conflict
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff (lint and format check, pinned version)
+        entry: scripts/check.sh --stage lint
+        language: system
+        pass_filenames: false
+        files: \.py$
+      - id: pytest-api
+        name: pytest api (coverage gate from pyproject)
+        entry: scripts/check.sh --stage api
+        language: system
+        pass_filenames: false
+        files: ^api/
+      - id: pytest-ingestion
+        name: pytest ingestion (coverage gate from pyproject)
+        entry: scripts/check.sh --stage ingestion
+        language: system
+        pass_filenames: false
+        files: ^ingestion/
+      - id: website
+        name: website (install from the lockfile, tests, design check, build)
+        entry: scripts/check.sh --stage frontend
+        language: system
+        pass_filenames: false
+        files: ^frontend/

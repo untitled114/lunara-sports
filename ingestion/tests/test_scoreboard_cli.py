@@ -20,7 +20,7 @@ from src.collectors.scoreboard import main
 def _fakes():
     settings = MagicMock()
     settings.espn_poll_interval_seconds = 5
-    settings.espn_base_url = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+    settings.espn_base_url = "https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba"
     sink = MagicMock()
     sink.flush = AsyncMock()
     sink.close = AsyncMock()
@@ -128,3 +128,13 @@ def test_module_guard_invokes_asyncio_run_with_main():
     (coro,) = mock_run.call_args.args
     assert coro.cr_code.co_name == "main"
     coro.close()
+
+
+def test_espn_is_read_from_site_web_api():
+    """Ingestion reads ESPN's site API at site.web.api.espn.com."""
+    from src.config import Settings
+
+    assert (
+        Settings.model_fields["espn_base_url"].default
+        == "https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba"
+    )

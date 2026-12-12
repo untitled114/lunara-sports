@@ -161,10 +161,10 @@ class TestPollOnce:
             sess.add(Play(id=500, game_id="poll_g", sequence_number=1, quarter=1))
             await sess.commit()
 
-        from src.ws.play_poller import _watermarks
+        from src.ws.play_poller import Room, _rooms
 
         mock_broadcast = AsyncMock()
-        _watermarks["poll_g"] = 0  # its first joiner's history was empty
+        _rooms["poll_g"] = Room()  # its first joiner's history was empty
         try:
             with (
                 patch("src.ws.play_poller.manager") as mock_mgr,
@@ -175,4 +175,4 @@ class TestPollOnce:
                 await _poll_once()
                 mock_broadcast.assert_called_once()
         finally:
-            _watermarks.pop("poll_g", None)
+            _rooms.pop("poll_g", None)

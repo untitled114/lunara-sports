@@ -1,13 +1,18 @@
 """Tests for the ESPN play-by-play collector."""
 
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 
 from src.collectors.playbyplay import (
+    PlayByPlayCollector,
     _build_team_map,
     _extract_player_name,
     _normalize_event_type,
     _parse_play,
 )
+from tests.push_replay import SUMMARIES as PUSH_SUMMARIES
 
 
 class TestNormalizeEventType:
@@ -59,6 +64,34 @@ class TestExtractPlayerName:
 
     def test_three_word_name(self):
         assert _extract_player_name("Karl Anthony Towns makes dunk") == "Karl Anthony Towns"
+
+    @pytest.mark.parametrize(
+        ("text", "name"),
+        [
+            ("Tristan da Silva misses heave jump shot", "Tristan da Silva"),
+            ("Tristan da Silva personal take foul", "Tristan da Silva"),
+            ("Sergio de Larrea traveling turnover", "Sergio de Larrea"),
+            ("David Jones Garcia enters the game for Jon Elmore", "David Jones Garcia"),
+            ("Anthony Davis blocks Ryan Kalkbrenner's floating jump shot", "Anthony Davis"),
+        ],
+    )
+    def test_a_name_with_a_small_part_is_read_whole_and_no_more(self, text, name):
+        """Plays ESPN sent (2026): a small part of a name counts, a verb does not."""
+        assert _extract_player_name(text) == name
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Trail Blazers offensive team rebound",
+            "Trail Blazers defensive team rebound",
+            "Bucks Full timeout",
+            "Trail Blazers Full timeout",
+            "Pelicans Official timeout",
+            "Raptors Coach's Challenge",
+        ],
+    )
+    def test_a_team_is_not_a_player(self, text):
+        assert _extract_player_name(text) is None
 
     def test_no_match(self):
         assert _extract_player_name("End of 1st Quarter") is None
@@ -244,3 +277,34 @@ class TestParsePlay:
         assert isinstance(d, dict)
         assert d["game_id"] == "401810643"
         assert d["sequence_number"] == 7
+
+
+class TestRefusedPlays:
+    """A play the gate refused is offered again only while ESPN still lists it. Real: ESPN's poll
+    listed plays 456 and 457 of BOS @ DAL (2026-11-30) in one summary and not in the next."""
+
+    GONE = {"401910065456", "401910065457"}
+
+    @pytest.mark.asyncio
+    async def test_a_play_espn_no_longer_lists_is_not_offered_and_one_listed_again_is(self):
+        game = "401910065"
+        produced: list[str] = []
+        sink = MagicMock()
+        sink.flush = AsyncMock()
+        sink.produce.side_effect = lambda topic, key, value: produced.append(value["play_id"])
+        let = False
+        collector = PlayByPlayCollector(None, sink, game, AsyncMock(), gate=lambda play: let)
+        pages = iter((1, 2, 1))
+        collector.collect = AsyncMock(
+            side_effect=lambda: collector.changed_plays(PUSH_SUMMARIES[game][next(pages)])
+        )
+        listed = [{str(p["id"]) for p in s["plays"]} for s in PUSH_SUMMARIES[game]]
+        assert listed[1] >= self.GONE and not self.GONE & listed[2]
+
+        await collector.poll()
+        assert produced == []
+        let = True
+        await collector.poll()
+        assert set(produced) == listed[2]
+        await collector.poll()
+        assert set(produced) == listed[2] | self.GONE
